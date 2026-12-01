@@ -4,7 +4,7 @@ komari-theme-blackwhite 保留现有页面、卡片、筛选、比较和主题�
 
 | 后端 | 识别方式 | 验证基线 |
 | --- | --- | --- |
-| 官方 [Komari](https://github.com/komari-monitor/komari) | 官方 RPC 方法集合 | 官方插件运行时 Komari 1.4.3 和 1.5.1、[komari-agent](https://github.com/komari-monitor/komari-agent) 1.2.60；并审计到 2026-09-08 的官方 `main` 快照 |
+| 官方 [Komari](https://github.com/komari-monitor/komari) | 官方 RPC 方法集合 | 插件运行时回归覆盖 Komari 1.4.3、1.5.1，并在 1.6.2 官方镜像中验证空目录启动、状态写入和重启读取；[komari-agent](https://github.com/komari-monitor/komari-agent) 审计基线 1.2.60 |
 | 既有二次修改版 | `rpc.discover` 返回 `komari.rpc.v2.4` | 原有 fork RPC v2.4 合约 |
 
 这里的版本是验证基线，不是前端的硬编码开关。主题根据实际可调用的 RPC 方法选择数据适配路径，因此上游后续版本只要保持下述方法表面即可继续使用；若缺少必需方法，主题会明确报出不兼容，而不会把通信或权限问题误判为另一种后端。

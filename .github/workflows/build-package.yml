@@ -90,6 +90,9 @@ jobs:
       - name: Build package
         run: npm run package
 
+      - name: Verify plugin startup and storage on Komari 1.6.2
+        run: sh scripts/test-komari-162-plugin.sh
+
       - name: Verify Alpine 3.21 OpenRC runner with 128 MiB
         run: npm run test:alpine-runner
 

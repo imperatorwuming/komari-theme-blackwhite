@@ -5,14 +5,16 @@ const { readAdminPrincipal } = require("./src/model.js");
 const storageDir = __storageDir__;
 const statePath = path.join(storageDir, "state.json");
 function isMissingFile(error, file) {
-  if (error?.code === "ENOENT") return true;
-  // Komari 1.4.3 exposes a Go PathError. Its Err serializes as 2 in logs,
-  // but is an object in JavaScript, so strict numeric comparison does not work.
+  if (typeof error?.code === "string") return error.code === "ENOENT";
+  // Goja exposes a Go PathError. MoeJS statSync reports only its message.
+  // Confirm either form through accessSync, which supplies a Node error code.
+  const operations = ["lstat", "stat", "open"];
   const pathError = error?.value;
-  if (pathError?.Path !== file || !["lstat", "stat", "open"].includes(pathError?.Op))
-    return false;
+  const missingCandidate = pathError
+    ? pathError.Path === file && operations.includes(pathError.Op)
+    : operations.some(op => error?.message === `${op} ${file}: no such file or directory`);
+  if (!missingCandidate) return false;
   try {
-    // Unlike readFileSync, Komari's accessSync gives missing files a Node-style code.
     fs.accessSync(file);
   } catch (probeError) {
     return probeError?.code === "ENOENT";

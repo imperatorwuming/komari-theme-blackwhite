@@ -1,6 +1,6 @@
 # Blackwhite 网络观测安装与配置
 
-适用于 **komari-theme-blackwhite 1.1.0、Blackwhite 网络观测插件 1.1.0 和 Blackwhite 探测器 1.1.0**。开始前请先[安装主题并接入 Komari Agent](../README.md#安装主题)。插件依赖支持 JavaScript 插件的 Komari，建议使用通过本项目验证的官方 1.5.1。
+适用于 **komari-theme-blackwhite 1.1.1、Blackwhite 网络观测插件 1.1.1 和 Blackwhite 探测器 1.1.1**。开始前请先[安装主题并接入 Komari Agent](../README.md#安装主题)。插件依赖支持 JavaScript 插件的 Komari，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证插件运行。
 
 | 部署位置 | 组件与职责 |
 | --- | --- |
@@ -12,7 +12,7 @@
 
 ## 1. 安装面板插件
 
-1. 在 [Release v1.1.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v1.1.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v1.1.0.zip.sha256` 核验。
+1. 在 [Release v1.1.1](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v1.1.1.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v1.1.1.zip.sha256` 核验。
 2. 登录 Komari 管理后台，进入 **插件 → 插件管理**，上传完整 ZIP。安装后打开插件的启用开关，检查权限内容并授权。
 3. 插件声明 Node 兼容运行环境、自定义 API 路由及系统 RPC 权限，其中系统 RPC 用于读取节点清单与管理员信息，检测由独立探测器本地执行。启用后确认插件状态为运行中，再回到主题的 **Blackwhite 工作室 → 网络观测**。
 4. 正式面板应使用探测器能够访问且证书有效的 **HTTPS** 地址。若使用反向代理，将面板页面和 `/api/blackwhite-network-observatory/` 一并转发到 Komari。确保 VPS 能访问该面板、GitHub 发布页与所选检测目标。
@@ -23,7 +23,7 @@
 
 1. 打开 **网络观测 → 探测器与测量点**。在「VPS 探测器」选择与当前 VPS 对应的节点。新节点显示「未接入」。选择安装模式（自动、轻量或完整），再点「生成 VPS 接入凭证」。
 2. 复制安装命令。SSH 登录该 VPS，在普通用户的 shell 粘贴并执行；命令使用 `sudo`，需要管理员权限。若在 Alpine 以 root 登录，将命令中的 `sudo` 去掉。脚本会从发布页下载包并核验 SHA-256。
-3. 按提示输入节点专属探测器密钥。终端输入密钥时不回显。**保存好密钥并避免把它写入命令、日志、截图或工单。** 它不同于 Komari Agent 的节点 Token。首次安装后等待一个心跳周期，回到此页确认「在线」、版本 `1.1.0` 和所需能力。
+3. 按提示输入节点专属探测器密钥。终端输入密钥时不回显。**保存好密钥并避免把它写入命令、日志、截图或工单。** 它不同于 Komari Agent 的节点 Token。首次安装后等待一个心跳周期，回到此页确认「在线」、版本 `1.1.1` 和所需能力。
 4. 推荐检查本机服务，并保留完整安装输出方便排障：
 
 ```sh
@@ -66,7 +66,7 @@ sudo sh Blackwhite-Network-Observatory-install.sh \
 
 ## 3. 安装时选择默认检测
 
-使用 1.1.0 插件和探测器时，在 Linux 交互终端完成凭证登记后，向导会询问是否为当前 VPS 加入默认方案。加入和立即分批首测可按 Enter 同意。向导分别验证 IPv4、IPv6 的出站连接，只为通过检查的地址族加入方案。
+使用 1.1.1 插件和探测器时，在 Linux 交互终端完成凭证登记后，向导会询问是否为当前 VPS 加入默认方案。加入和立即分批首测可按 Enter 同意。向导分别验证 IPv4、IPv6 的出站连接，只为通过检查的地址族加入方案。
 
 | 默认方案 | 执行时间（北京时间） |
 | --- | --- |

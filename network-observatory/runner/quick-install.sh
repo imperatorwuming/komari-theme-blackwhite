@@ -9,10 +9,70 @@ NODE_UUID=''
 PROBE_ID=''
 UPGRADE=0
 ENABLE_TCPQUALITY=0
+UNINSTALL=0
+CONFIRMED=0
 
 fail() {
-  printf 'Blackwhite 网络观测安装失败：%s\n' "$1" >&2
+  operation=安装
+  [ "$UNINSTALL" -ne 1 ] || operation=卸载
+  printf '\n  Blackwhite 网络观测 · %s失败\n  %s\n' "$operation" "$1" >&2
   exit 1
+}
+
+uninstall_runner() {
+  prefix=blackwhite-network-observatory
+  printf '\n  Blackwhite 网络观测 · 卸载此 VPS\n\n'
+  printf '%s\n' '  将移除本机的 Blackwhite 探测器、大陆测量点、凭证和本地缓存。' \
+    '  Komari Agent 及面板中的检测方案和历史会保留。'
+  if [ "$CONFIRMED" -ne 1 ]; then
+    ( : </dev/tty ) 2>/dev/null || fail '非交互卸载请同时指定 --uninstall --yes。'
+    printf '  确认卸载？[y/N] '
+    IFS= read -r answer </dev/tty || answer=''
+    case "$answer" in y|Y|yes|YES) ;; *) printf '  已取消卸载。\n'; return ;; esac
+  fi
+  if [ "$INIT_SYSTEM" = systemd ]; then
+    system_dir=/etc/systemd/system
+    units=$(systemctl list-units --all --plain --no-legend --no-pager "$prefix-probe@*.service") ||
+      fail '无法读取 systemd 探测器服务。'
+    probe_units=$(printf '%s\n' "$units" | awk -v prefix="$prefix" 'index($1, prefix "-probe@") == 1 && $1 ~ /\.service$/ {print $1}')
+    for config in /etc/"$prefix"/probe-*.json; do
+      [ -f "$config" ] || continue
+      probe=${config##*/probe-}
+      probe_units="$probe_units $prefix-probe@${probe%.json}.service"
+    done
+    for lift in "$prefix-update.timer" "$prefix-update.service" "$prefix-agent.service" \
+        "$prefix-http.service" "$prefix-tcpquality.service" $probe_units; do
+      load_state=$(systemctl show --property=LoadState --value -- "$lift") ||
+        fail "无法查询 $lift。"
+      if [ "$load_state" != not-found ]; then
+        systemctl stop -- "$lift" || fail "无法停止 $lift。"
+      fi
+      if systemctl --quiet is-enabled -- "$lift"; then
+        systemctl disable -- "$lift" || fail "无法禁用 $lift。"
+      fi
+    done
+    rm -f -- "$system_dir/$prefix-agent.service" "$system_dir/$prefix-probe@.service" \
+      "$system_dir/$prefix-http.service" "$system_dir/$prefix-tcpquality.service" \
+      "$system_dir/$prefix-update.service" "$system_dir/$prefix-update.timer"
+    systemctl daemon-reload || fail '无法刷新 systemd。'
+  else
+    for script in /etc/init.d/"$prefix-update" /etc/init.d/"$prefix" \
+        /etc/init.d/"$prefix"-probe-* /etc/init.d/"$prefix-http" /etc/init.d/"$prefix-tcpquality"; do
+      [ -f "$script" ] || continue
+      service=${script##*/}
+      if rc-service "$service" status >/dev/null 2>&1; then
+        rc-service "$service" stop || fail "无法停止 $service。"
+      fi
+      for link in /etc/runlevels/*/"$service"; do
+        [ -L "$link" ] || continue
+        runlevel=${link%/*}
+        rc-update del "$service" "${runlevel##*/}" || fail "无法禁用 $service。"
+      done
+      rm -f -- "$script"
+    done
+  fi
+  rm -rf -- /usr/local/libexec/"$prefix" /etc/"$prefix" /var/lib/"$prefix" /run/"$prefix"
+  printf '\n  卸载完成。面板将在心跳超时后显示离线。\n'
 }
 
 # This must run before id/awk/cat (including command substitutions). In a
@@ -73,6 +133,8 @@ resource_preflight() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --uninstall) UNINSTALL=1; shift ;;
+    --yes) CONFIRMED=1; shift ;;
     --upgrade) UPGRADE=1; shift ;;
     --enable-tcpquality-full) ENABLE_TCPQUALITY=1; shift ;;
     --profile|--server-url|--node-uuid|--probe-id)
@@ -86,6 +148,7 @@ while [ "$#" -gt 0 ]; do
       shift 2 ;;
     --help|-h)
       printf '%s\n' '用法：sh install.sh [--upgrade] [--enable-tcpquality-full] [--profile auto|lite|full|preserve] [--server-url URL] [--node-uuid UUID | --probe-id UUID]' \
+        '      sh install.sh --uninstall [--yes]' \
         'auto 在内存不超过 192 MiB 或根分区可用空间少于 192 MiB 时选 lite。' \
         'lite：Python、HTTPS 环境、MTR 和 traceroute；full 另含 NextTrace、iperf3、openssl 和 nping。'
       exit 0 ;;
@@ -112,6 +175,13 @@ elif command -v systemctl >/dev/null 2>&1; then
 else
   fail '需要使用 systemd 或 OpenRC 的 Linux VPS；Alpine 请确认已安装并启用 OpenRC。'
 fi
+if [ "$UNINSTALL" -eq 1 ]; then
+  [ "$UPGRADE" -eq 0 ] && [ "$ENABLE_TCPQUALITY" -eq 0 ] && [ "$PROFILE" = auto ] &&
+    [ -z "$SERVER_URL$NODE_UUID$PROBE_ID" ] || fail '--uninstall 需要单独执行。'
+  uninstall_runner
+  exit 0
+fi
+[ "$CONFIRMED" -eq 0 ] || fail '--yes 仅用于 --uninstall。'
 command -v curl >/dev/null 2>&1 || fail '缺少 curl；请先安装 curl 后重新运行一键命令。'
 if [ "$ENABLE_TCPQUALITY" -eq 1 ] && [ "$UPGRADE" -ne 1 ]; then
   if [ -f /etc/blackwhite-network-observatory/agent.json ]; then
@@ -196,7 +266,8 @@ EOF
   PROFILE=full
   if { [ -n "$memory_kb" ] && [ "$memory_kb" -le 196608 ]; } || { [ -n "$free_kb" ] && [ "$free_kb" -lt 196608 ]; }; then PROFILE=lite; fi
 fi
-printf '服务管理：%s；安装模式：%s。\n' "$INIT_SYSTEM" "$PROFILE"
+printf '\n  Blackwhite 网络观测 · 探测器安装\n  ─────────────────────────────\n'
+printf '  01 / 下载与校验     服务管理 %s · 安装模式 %s\n' "$INIT_SYSTEM" "$PROFILE"
 if [ "$PROFILE" = lite ]; then
   printf '%s\n' '轻量模式保留基础延迟、TCP 建连、MTR 路由；不自动安装 NextTrace、iperf3、nping。' \
     'NextTrace 位置补充、自建 iperf3 测速和原始 SYN 比较需要相应工具；可用 --profile full 补齐，已有工具不会卸载。'
@@ -360,16 +431,17 @@ install_nexttrace() {
   printf '%s\n' '已安装并校验 NextTrace v1.7.3。'
 }
 
+printf '\n  02 / 安装依赖和服务\n'
 install_probe_dependencies
 [ "$PROFILE" != full ] || install_nexttrace
 
-BLACKWHITE_ENABLE_TCPQUALITY_FULL="$ENABLE_TCPQUALITY" BLACKWHITE_INSTALL_PROFILE="$PROFILE" sh "$TEMP_DIR/runner/install.sh"
+BLACKWHITE_QUICK_INSTALL=1 BLACKWHITE_ENABLE_TCPQUALITY_FULL="$ENABLE_TCPQUALITY" BLACKWHITE_INSTALL_PROFILE="$PROFILE" sh "$TEMP_DIR/runner/install.sh"
 set --
 [ -z "$SERVER_URL" ] || set -- "$@" --server-url "$SERVER_URL"
 [ -z "$NODE_UUID" ] || set -- "$@" --node-uuid "$NODE_UUID"
 [ -z "$PROBE_ID" ] || set -- "$@" --probe-id "$PROBE_ID"
 if ( : </dev/tty ) 2>/dev/null; then
-  printf '\n现在登记节点并启动服务；请准备好 Komari 地址、节点 UUID 和一次性凭证。\n'
+  printf '\n  03 / 接入 Komari 并配置默认检测\n'
   python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configure "$@" </dev/tty
 else
   printf '%s\n' \

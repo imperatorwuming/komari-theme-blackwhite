@@ -65,6 +65,7 @@ function load() {
       readBody,
       readState,
       writeState,
+      provisionPingCatalog: true,
     },
   );
   server.cron("* * * * *", () => {

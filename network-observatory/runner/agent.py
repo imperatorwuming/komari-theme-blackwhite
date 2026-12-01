@@ -34,7 +34,7 @@ CONFIG_PATH = Path("/etc/blackwhite-network-observatory/agent.json")
 SERVICE_NAME = "blackwhite-network-observatory-agent.service"
 SERVICE_DIR = Path("/usr/local/libexec/blackwhite-network-observatory")
 INIT_DIR = Path("/etc/init.d")
-RUNNER_VERSION = "1.1.2"
+RUNNER_VERSION = "2.0.0"
 RUN_INSTANCE = uuid.uuid4().hex
 POLL_SECONDS = 15
 REQUEST_TIMEOUT = 25
@@ -96,7 +96,7 @@ def api_request(config, suffix, method="GET", body=None):
             "Authorization": f"Bearer {config['token']}",
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "Blackwhite-Network-Observatory/1.x",
+            "User-Agent": f"Blackwhite-Network-Observatory/{RUNNER_VERSION}",
         },
         method=method,
     )
@@ -329,39 +329,119 @@ def setup_choice(prompt, choices, default):
         value = input(prompt).strip().lower() or default
         if value in choices:
             return value
-        print("请选择提示中列出的选项。")
+        print("  请选择提示中列出的选项。")
+
+
+def choose_provinces(provinces, previous):
+    print("\n  省级节点 · 电信／联通／移动 · 每 60 秒 TCP 建连一次")
+    for start in range(0, len(provinces), 5):
+        print("  " + "  ".join(f"{index:2d}. {name:<3}" for index, name in
+                               enumerate(provinces[start:start + 5], start + 1)))
+    options = {str(index): name for index, name in enumerate(provinces, 1)}
+    options.update({name: name for name in provinces})
+    default = "保留 " + "、".join(previous) if previous else "不启用省级节点"
+    while True:
+        value = input(f"  输入地区编号或名称，多个用逗号隔开，0 清空 [Enter：{default}] ").strip()
+        if not value:
+            return previous
+        if value == "0":
+            return []
+        keys = re.split(r"[\s,，、]+", value)
+        if all(key in options for key in keys):
+            selected = {options[key] for key in keys}
+            return [name for name in provinces if name in selected]
+        print("  请输入列表中的编号或名称，例如 北京,上海,广东。")
+
+
+def show_progress(config, status):
+    labels = {"routes": "大陆线路", "china-speed": "大陆测速",
+              "ip-quality": "IP 质量", "media-unlock": "流媒体／AI 解锁"}
+    states = {"queued": "排队中", "running": "执行中", "complete": "完成",
+              "partial": "部分完成", "failed": "失败", "missing": "缺测", "cancelled": "已取消"}
+    print("\n  首轮检测进度 · 每 4 秒刷新")
+    print("  按 Ctrl+C 可退出进度视图。检测仍在后台执行，结果见主题面板的节点详情 → 网络检测。")
+    live = sys.stdout.isatty() and os.environ.get("TERM", "dumb") != "dumb" and shutil.get_terminal_size().columns >= 70
+    previous = []
+    failures = 0
+    try:
+        while True:
+            ping = status.get("ping", {})
+            jobs = status.get("jobs", [])
+            lines = ["  TCPing            " + ("等待绑定" if ping.get("pending") else
+                     f"已启用 {ping['count']} 项 · 等待 Komari Agent 采样" if ping.get("count") else "未选择省级节点")]
+            for job in jobs:
+                counts = job.get("counts", {})
+                done, total = counts.get("completed", 0), counts.get("expected", 0)
+                bars = int(12 * done / total) if total else 0
+                progress = f"[{'#' * bars}{'.' * (12 - bars)}] {done}/{total}" if total else "[............]  —"
+                lines.append(f"  IPv{job['family']}  {progress}  {states.get(job['state'], job['state'])}  {labels.get(job['module'], job['module'])}")
+            if lines != previous:
+                if live and previous:
+                    print(f"\033[{len(previous)}F\033[J", end="")
+                print("\n".join(lines), flush=True)
+                previous = lines
+            active = any(job["state"] in ("queued", "running") for job in jobs)
+            if not (active or status.get("firstPending") or ping.get("pending")):
+                print("  首轮已收尾。打开节点详情查看可用结果和缺测原因。")
+                return
+            time.sleep(4)
+            try:
+                status = api_request(config, "default-plans")
+                failures = 0
+            except (OSError, ValueError):
+                failures += 1
+                if failures >= 3:
+                    print("  暂时无法刷新进度。请在主题面板的节点详情继续查看。")
+                    return
+    except KeyboardInterrupt:
+        print("\n  已退出进度视图。后台检测继续执行。")
 
 
 def configure_default_plans(config):
     try:
         status = api_request(config, "default-plans")
-        if status.get("enrolled"):
-            print("此 VPS 已加入 Blackwhite 默认检测方案。")
-            return
+        enrolled = status.get("enrolled", False)
+        provinces = status.get("provinces")
+        if enrolled:
+            print("\n  此 VPS 已加入默认检测方案。")
+            if not provinces or setup_choice("  重新选择 TCPing 省级节点？[y/N] ", ("y", "n"), "n") == "n":
+                return
         budget = status.get("speedMiBPerFamily")
         if type(budget) is not int or budget <= 0:
             raise ValueError("当前插件没有提供默认检测方案")
-        print("默认方案会进行大陆线路、原生 TCPing、IP 质量和流媒体／AI 解锁检测，部分结果依赖第三方服务。")
-        if setup_choice("为这台 VPS 加入默认检测方案？[Y/n] ", ("y", "n"), "y") == "n":
-            return
-        print("正在按 IPv4 和 IPv6 分别检查实际出站连通性…")
+        if not enrolled:
+            print("\n  默认检测  ·  大陆线路／IP 质量／流媒体与 AI 解锁")
+            if setup_choice("  为这台 VPS 加入默认检测方案？[Y/n] ", ("y", "n"), "y") == "n":
+                return
+        print("\n  正在验证 IPv4 和 IPv6 出站连通性…")
         with ThreadPoolExecutor(max_workers=2) as pool:
             families = [family for family, available in zip(("4", "6"), pool.map(outbound_family, ("4", "6"))) if available]
         if not families:
             print("暂未验证 IPv4 或 IPv6 出站连通性，探测器已运行，可恢复网络后重新执行配置向导。")
             return
-        print("已验证 " + "、".join("IPv" + family for family in families) + "。")
-        print(f"测速每个地址族每轮最多 {budget} MiB 应用载荷，协议开销另计。")
+        print("  已验证 " + "、".join("IPv" + family for family in families) + "。")
+        selection = {}
+        if provinces:
+            selection["provinces"] = choose_provinces(provinces, status.get("selectedProvinces") or [])
+        if enrolled:
+            api_request(config, "default-plans", method="POST",
+                        body={**selection, "families": families, "speedFamilies": [], "runNow": False})
+            print("  省级节点选择已保存。任务绑定稍后在主页延迟检测中生效。")
+            return
+        print(f"\n  每周测速 · 单地址族每轮最多 {budget} MiB 应用载荷，协议开销另计。")
         options = ("n", "y", *families) if len(families) == 2 else ("n", "y")
         label = "/".join("IPv" + family for family in families)
-        hints = "[y/N/4/6，4 或 6 仅启用对应地址族]" if len(families) == 2 else "[y/N]"
-        speed = setup_choice(f"启用 {label} 的每周测速？{hints} ", options, "n")
+        hints = "[Y/n/4/6，4 或 6 仅启用对应地址族]" if len(families) == 2 else "[Y/n]"
+        speed = setup_choice(f"  启用 {label} 的每周测速？{hints} ", options, "y")
         speed_families = families if speed == "y" else [speed] if speed != "n" else []
-        run_now = setup_choice("安装后立即分批执行首轮（包括已同意的测速）？[Y/n] ", ("y", "n"), "y") == "y"
-        api_request(config, "default-plans", method="POST", body={
-            "families": families, "speedFamilies": speed_families, "runNow": run_now,
+        run_now = setup_choice("  安装后立即分批执行首轮（包括已同意的测速）？[Y/n] ", ("y", "n"), "y") == "y"
+        saved = api_request(config, "default-plans", method="POST", body={
+            **selection, "families": families, "speedFamilies": speed_families, "runNow": run_now,
         })
-        print("默认方案已保存，正在配置 TCPing。" + ("首轮由面板后台分批执行。" if run_now else "其余检测会按计划运行。"))
+        print("\n  默认方案已保存。选择的 TCPing 任务正在绑定。")
+        print("  首轮由面板后台分批执行。" if run_now else "其余检测会按计划运行。")
+        if run_now and "jobs" in saved:
+            show_progress(config, saved)
     except (EOFError, KeyboardInterrupt):
         print("\n已退出默认检测配置，探测器服务已启动。")
     except (OSError, ValueError) as error:
@@ -381,7 +461,8 @@ def configure(server_url="", node_uuid="", probe_id=""):
     role = "probe" if probe_id else "node"
     if probe_id:
         node_uuid = probe_id
-    print("Blackwhite 网络观测节点配置（探测器密钥只显示一次，输入不会回显）")
+    print("\n  Blackwhite 网络观测 · 接入登记")
+    print("  凭证由面板生成，输入时不会回显。")
     default_url = server_url or previous.get("serverUrl", "")
     server_url = validate_base_url(server_url or input(f"Komari 地址 [{default_url}]: ").strip() or default_url)
     node_uuid = node_uuid or input(f"Komari 节点 UUID [{previous.get('nodeUuid', '')}]: ").strip() or previous.get("nodeUuid", "")
@@ -408,7 +489,7 @@ def configure(server_url="", node_uuid="", probe_id=""):
     os.chown(temporary_path, 0, group.gr_gid)
     os.replace(temporary_path, config_target)
     service_name = enable_service(probe_id)
-    print(f"已登记节点 {node_uuid} 并启动 {service_name}。")
+    print(f"  接入成功 · 服务已启动（{service_name}）")
     if role == "node" and sys.stdin.isatty():
         configure_default_plans(config)
 

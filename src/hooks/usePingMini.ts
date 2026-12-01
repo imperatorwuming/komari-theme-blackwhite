@@ -634,11 +634,9 @@ export function useEffectiveHomepagePingBindings(): HomepagePingTaskBindings {
   const automatic = useHomeRoutes().data?.pingBindings;
   return useMemo(() => {
     if (!automatic || !Object.keys(automatic).length) return homepagePingBindings;
-    const manualClients = getHomepagePingTaskIdsByClient(homepagePingBindings);
     const combined = { ...homepagePingBindings };
     for (const [id, clients] of Object.entries(automatic)) {
-      const managedClients = clients.filter(uuid => !manualClients.has(uuid));
-      if (managedClients.length) combined[id] = [...(combined[id] || []), ...managedClients];
+      combined[id] = [...new Set([...(combined[id] || []), ...clients])];
     }
     return combined;
   }, [automatic, homepagePingBindings]);

@@ -96,10 +96,12 @@ const draft = () => ({
   modules: [{ module: "international", endpoints: ["aws:ap-east-1"] }],
 });
 test("default onboarding shares suites and native TCPing while honoring address-family and first-run choices", async () => {
-  const pings = [];
+  const pings = [{ id: 1, name: "Blackwhite · 北京 电信 IPv4 TCPing", target: "ipv4.pek-4134.endpoint.nxtrace.org:443",
+    type: "tcp", interval: 180, default_on: false, clients: [B] }];
   const rpc = (method, params) => {
     if (method === "admin:getAllPingTasks") return pings;
     if (method === "admin:addPingTask") {
+      if (!params.clients.length) throw new Error("clients is required when default_on is false");
       const id = pings.length + 1;
       pings.push({ ...params, id });
       return { task_id: id };
@@ -112,12 +114,13 @@ test("default onboarding shares suites and native TCPing while honoring address-
   const add = (uuid, selection) => f.invoke("POST", url(uuid), selection, false, true);
   try {
     const clock = require("../src/native-model.js");
-    const request = { families: ["4", "6"], speedFamilies: ["6"], runNow: true };
+    const request = { families: ["4", "6"], provinces: ["北京", "浙江"], speedFamilies: ["6"], runNow: true };
     assert.equal((await f.invoke("POST", url(A), request, false)).status, 401);
     assert.equal((await add(A, { ...request, families: ["4"] })).status, 400);
+    assert.equal((await add(A, { ...request, provinces: ["级别不存在"] })).status, 400);
     assert.equal((await add(A, request)).body.speedMiBPerFamily, 288);
     await f.c.roundController.syncDefaultPings();
-    assert.equal((await add(B, { families: ["4"], speedFamilies: [], runNow: false })).status, 200);
+    assert.equal((await add(B, { families: ["4"], provinces: ["广东"], speedFamilies: [], runNow: false })).status, 200);
     assert.equal((await add(A, request)).status, 200);
     await f.c.roundController.syncDefaultPings();
     const s = f.c.read();
@@ -133,13 +136,22 @@ test("default onboarding shares suites and native TCPing while honoring address-
     assert.equal(new Date(clock.next(speed.timing, beforeWednesday)).toISOString(), "2026-12-02T14:00:00.000Z");
     for (const mod of s.reportSuites.find(suite => suite.name.startsWith("IP 质量")).modules)
       assert.equal(new Date(clock.next(mod.timing, beforeWednesday)).toISOString(), "2026-12-02T16:00:00.000Z");
-    assert.equal(pings.length, 18);
-    assert.equal(pings.filter(ping => ping.clients.includes(B)).length, 9);
-    assert.ok(pings.every(ping => ping.type === "tcp" && ping.target.endsWith(":443") && !ping.default_on));
+    assert.equal(pings.length, 186);
+    assert.deepEqual(pings[0], { id: 1, name: "北京电信v4", target: "bj-ct-v4.ip.zstaticcdn.com:80",
+      type: "tcp", interval: 60, default_on: false, clients: [B, A] });
+    assert.equal(pings.filter(ping => ping.clients.includes(B)).length, 4);
+    assert.equal(pings.filter(ping => ping.clients.includes(A)).length, 12);
+    assert.equal(pings.filter(ping => !ping.clients.length).length, 171);
+    assert.ok(pings.every(ping => ping.type === "tcp" && ping.target.endsWith(":80") && ping.interval === 60 && !ping.default_on));
     const home = (await f.invoke("GET", v3 + "/home-routes")).body;
-    assert.ok(Object.values(home.pingBindings).every(clients => clients.includes(A)));
+    assert.deepEqual(home.pingBindings[1], [A]);
     assert.ok(home.diagnostics[A]["ip-quality"]);
-    assert.deepEqual((await f.invoke("GET", v3 + "/public/routes", {}, false)).body.pingBindings, {});
+    const publicBindings = (await f.invoke("GET", v3 + "/public/routes", {}, false)).body.pingBindings;
+    assert.equal(Object.keys(publicBindings).length, 12);
+    assert.ok(Object.values(publicBindings).every(clients => clients.length === 1 && clients[0] === A));
+    const status = () => f.invoke("GET", url(A), {}, false, true).then(res => res.body);
+    assert.equal((await status()).jobs.length, 7);
+    assert.ok((await status()).jobs.every(job => job.state === "queued"));
     await f.invoke("POST", `${v2}/workers/node/${A}/heartbeat`, {
       features: ["report-v3", "full-mtr", "public-speed", "ip-quality", "media-unlock"],
     }, false, true);
@@ -154,7 +166,18 @@ test("default onboarding shares suites and native TCPing while honoring address-
       assert.equal(current.reportDispatch.length, 0);
       for (const operation of ["ip-quality", "media-unlock"])
         assert.deepEqual(current.jobs.filter(job => job.operation === operation).map(job => job.options.family).sort(), ["4", "6"]);
+      f.c.roundController.complete(current.jobs.find(job => job.operation === "ip-quality"), {
+        kind: "ip-quality", state: "failed", diagnostic: "fixture",
+      });
+      writeNativeState(path.join(f.root, "native-state.json"), current);
     });
+    const progress = await status();
+    assert.ok(progress.jobs.some(job => job.counts?.completed === 1));
+    await add(A, { ...request, provinces: [] });
+    await f.c.roundController.syncDefaultPings();
+    assert.equal((await status()).ping.count, 0);
+    assert.deepEqual(pings[0].clients, [B]);
+    assert.equal(pings.length, 186);
   } finally { f.close(); }
 });
 test("installed version and IP diagnostics readiness are independent", async () => {

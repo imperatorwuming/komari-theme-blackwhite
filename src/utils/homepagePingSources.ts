@@ -77,6 +77,15 @@ function lossShortLabel(value: number | null) {
   return value != null ? formatMetricNumber(value) : "—";
 }
 
+export function pingSourceRegion(name: string) {
+  return name.match(/^([\u3400-\u9fff]{2,4})(?:电信|联通|移动)v[46]$/)?.[1] ??
+    name.match(/^Blackwhite · ([\u3400-\u9fff]{2,4}) (?:电信|联通|移动) IPv[46] TCPing$/)?.[1];
+}
+
+export function pingLossMetric(name: string) {
+  return name.endsWith(" TCPing") || pingSourceRegion(name) ? "TCP 连接失败率" : "丢包";
+}
+
 function sourceTitle(row: {
   name: string;
   group: string;
@@ -95,7 +104,7 @@ function sourceTitle(row: {
         : row.status === "empty"
           ? "暂无样本"
           : "正常";
-  const lossMetric = row.name.endsWith(" TCPing") ? "TCP 连接失败率" : "丢包";
+  const lossMetric = pingLossMetric(row.name);
   return `${row.name}${meta ? ` · ${meta}` : ""} · ${row.latencyLabel} · ${HOMEPAGE_PING_WINDOW_LABEL}${lossMetric} ${row.lossLabel} · ${status}`;
 }
 

@@ -113,7 +113,7 @@ else
   systemctl enable --now blackwhite-network-observatory-update.timer
 fi
 
-printf '%s\n' \
-  '节点服务和探测器已安装。下一步请运行：' \
-  '  sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configure' \
-  '向导验证一次性节点凭证后，会安全保存凭证并启用服务。'
+if [ "${BLACKWHITE_QUICK_INSTALL:-0}" != 1 ]; then
+  printf '%s\n' '  节点服务和探测器已安装。运行下方命令完成接入登记。' \
+    '  sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configure'
+fi

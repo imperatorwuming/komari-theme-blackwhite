@@ -2,6 +2,7 @@ export const formatNetworkTime = (value: string | number) => value ? new Date(va
 export const networkGuide = "https://github.com/imperatorwuming/komari-theme-blackwhite/blob/main/network-observatory/README.md";
 export const quoteShell = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
 export const installCommand = (uuid: string, base: string, options: { upgrade?: boolean; profile?: string; role?: "node" | "probe" } = {}) => `curl -fsSL https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest/download/Blackwhite-Network-Observatory-install.sh | sudo sh -s --${options.upgrade ? " --upgrade" : ""}${options.role === "probe" ? "" : " --enable-tcpquality-full"}${options.profile ? ` --profile ${quoteShell(options.profile)}` : ""} --server-url ${quoteShell(base)} --${options.role === "probe" ? "probe-id" : "node-uuid"} ${quoteShell(uuid)}`;
+export const uninstallCommand = "curl -fsSL https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest/download/Blackwhite-Network-Observatory-install.sh | sudo sh -s -- --uninstall";
 
 // An existing worker's credential must be replaced before the transactional
 // upgrade verifies it; a full-enabled fresh install deliberately rejects an

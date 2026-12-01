@@ -1002,7 +1002,8 @@ function registerNativeController(ctx) {
         }),
       );
       await roundController.publicTick();
-      await roundController.syncDefaultPings();
+      if (ctx.provisionPingCatalog) void roundController.syncDefaultPings();
+      else await roundController.syncDefaultPings();
     } catch (e) {
       console.error("Blackwhite native scheduler:", String(e.message || e));
     } finally {

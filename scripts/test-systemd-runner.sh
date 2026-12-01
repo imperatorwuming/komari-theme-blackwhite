@@ -24,3 +24,11 @@ cleanup() {
 trap cleanup EXIT
 sh /fixture/network-observatory/runner/quick-install.sh --profile lite
 python3 /fixture/scripts/alpine-runner-fixture.py
+sh /fixture/network-observatory/runner/quick-install.sh --uninstall --yes
+sh /fixture/network-observatory/runner/quick-install.sh --uninstall --yes
+test ! -e /etc/blackwhite-network-observatory
+test ! -e /usr/local/libexec/blackwhite-network-observatory
+test ! -e /var/lib/blackwhite-network-observatory
+test ! -e /etc/systemd/system/blackwhite-network-observatory-agent.service
+! systemctl --quiet is-active blackwhite-network-observatory-agent.service
+! systemctl --quiet is-active blackwhite-network-observatory-update.timer

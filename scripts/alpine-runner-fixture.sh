@@ -42,6 +42,14 @@ test "$(cat /etc/blackwhite-network-observatory/install-profile)" = lite
 ! command -v iperf3
 ! command -v nping
 python3 /fixture/scripts/alpine-runner-fixture.py
+sh /fixture/network-observatory/runner/quick-install.sh --uninstall --yes
+sh /fixture/network-observatory/runner/quick-install.sh --uninstall --yes
+test ! -e /etc/blackwhite-network-observatory
+test ! -e /usr/local/libexec/blackwhite-network-observatory
+test ! -e /var/lib/blackwhite-network-observatory
+test ! -e /etc/init.d/blackwhite-network-observatory
+! rc-update show default | grep -q blackwhite-network-observatory
+rc-service fixture-net status >/dev/null
 printf '\nInstalled filesystem usage (KiB; fixture/proc/sys/dev excluded):\n'
 du -skx /bin /sbin /lib /usr /etc /var /root /tmp
 printf '\nAll Alpine 3.21 / 128 MiB OpenRC checks passed.\n'

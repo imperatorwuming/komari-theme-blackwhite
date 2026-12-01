@@ -48,6 +48,7 @@ function registerReportController(ctx, native) {
   let recovered = false;
   let bgpBusy = false;
   let dispatchTimer = null, maintenanceTimer = null;
+  let pingCatalogReady = false, pingSync = null;
   let projectionDepth = 0;
   const pendingSpeedProjections = new Map();
   const performance = {
@@ -132,30 +133,70 @@ function registerReportController(ctx, native) {
   function defaultSetup(s, uuid, input) {
     if (input) {
       if (!s.inventory.some(node => node.uuid === uuid)) throw new Error("Komari 尚未同步此节点，请稍后重试");
-      if (defaults.enroll(state(s), uuid, defaults.validateSelection(input))) native.save(s);
+      if (defaults.enroll(state(s), uuid, defaults.validateSelection(input))) {
+        native.save(s);
+        if (ctx.provisionPingCatalog) later(() => { if (storageAlive()) void native.tick(); }, 1000);
+      }
     }
     const setup = s.defaultEnrollments?.[uuid];
-    return { ...defaults.describe(), enrolled: !!setup, firstPending: !!setup?.firstPlans.length };
-  }
-  async function syncDefaultPings() {
-    const enrollments = await native.lock(() => {
-      const pending = native.read().defaultEnrollments;
-      return pending && Object.values(pending).some(value => value.pingPending)
-        ? JSON.parse(JSON.stringify(pending)) : null;
+    if (!setup) return { ...defaults.describe(), enrolled: false };
+    const jobs = (setup.firstRuns || []).map(job => {
+      const round = store.get(uuid, job.roundId, false);
+      if (round) {
+        const { state, counts } = store.summarize(round);
+        return { ...job, counts, state: !counts.completed && round.slots.every(slot => slot.state === "queued") ? "queued" : state };
+      }
+      return { ...job, state: s.reportDispatch.some(work => work.batchId === job.batchId && work.nodes.includes(uuid, work.cursor)) ? "queued" : "missing" };
     });
-    if (!enrollments) return;
+    if (setup.firstPlans.length) {
+      for (const suite of s.reportSuites.filter(value => setup.firstPlans.includes(value.id)))
+        for (const mod of suite.modules)
+          jobs.push({ suiteId: suite.id, module: mod.module, family: mod.family, state: "queued" });
+    }
+    return { ...defaults.describe(), enrolled: true, selectedProvinces: setup.provinces ?? null,
+      ping: { pending: setup.pingPending === true, count: Object.values(s.defaultPingBindings || {}).filter(ids => ids.includes(uuid)).length },
+      firstPending: !!setup.firstPlans.length, jobs };
+  }
+  async function reconcilePings() {
     try {
+      const snapshot = await native.lock(() => {
+        const s = native.read();
+        const enrollments = s.defaultEnrollments || {};
+        const needCatalog = ctx.provisionPingCatalog && !pingCatalogReady;
+        if (!needCatalog && !Object.values(enrollments).some(value => value.pingPending)) return null;
+        const known = new Set(s.inventory.map(node => node.uuid));
+        // Keep the last known association if inventory could not be refreshed.
+        if (s.inventoryError) return null;
+        const active = Object.fromEntries(Object.entries(enrollments).filter(([uuid]) => known.has(uuid)));
+        return JSON.parse(JSON.stringify({ enrollments: active, previousBindings: s.defaultPingBindings || {} }));
+      });
+      if (!snapshot) return;
+      const { enrollments, previousBindings } = snapshot;
       const bindings = await defaults.syncPings((method, params) =>
-        params ? ctx.server.call(method, params) : ctx.server.call(method), enrollments);
+        params ? ctx.server.call(method, params) : ctx.server.call(method), enrollments, previousBindings,
+        ctx.provisionPingCatalog ? () => new Promise(resolve => setTimeout(resolve, 10)) : undefined);
       await native.lock(() => {
         const s = native.read();
+        let changed = JSON.stringify(s.defaultPingBindings || {}) !== JSON.stringify(bindings);
         s.defaultPingBindings = bindings;
-        for (const uuid of Object.keys(enrollments)) s.defaultEnrollments[uuid].pingPending = false;
-        native.save(s);
+        for (const [uuid, previous] of Object.entries(enrollments)) {
+          const current = s.defaultEnrollments?.[uuid];
+          if (current?.pingPending && JSON.stringify([current.provinces, current.pingFamilies]) ===
+              JSON.stringify([previous.provinces, previous.pingFamilies])) {
+            current.pingPending = false;
+            changed = true;
+          }
+        }
+        if (changed) native.save(s);
       });
+      pingCatalogReady = true;
     } catch (error) {
       console.error("Blackwhite 默认 TCPing 配置:", String(error.message || error));
     }
+  }
+  function syncDefaultPings() {
+    if (!pingSync) pingSync = reconcilePings().finally(() => { pingSync = null; });
+    return pingSync;
   }
   function members(suite, s) {
     const clients = new Set(suite.clients), groups = new Set(suite.groups);
@@ -622,20 +663,20 @@ function registerReportController(ctx, native) {
     }
     scheduleRouteHistory();
   }
-  function homePayload(s, uuids, admin = false) {
+  function homePayload(s, uuids, admin = false, pingUuids = uuids) {
     const nodes = homeRoutes.summary(uuids);
     // Tool diagnostics can contain private endpoint addresses; only admins receive them.
     if (!admin) for (const uuid of Object.keys(nodes)) nodes[uuid] = Object.fromEntries(Object.entries(nodes[uuid]).map(([family, rows]) => [family,
       rows.map(row => ({ ...row, forward: row.forward ? { ...row.forward, diagnostic: "" } : null,
         return: row.return ? { ...row.return, diagnostic: "" } : null }))]));
     const configured = cardFamilies(s, "routes");
-    const visible = new Set(uuids), pingBindings = {};
+    const visible = new Set(pingUuids), pingBindings = {};
     for (const [id, clients] of Object.entries(s.defaultPingBindings || {})) {
       const allowed = clients.filter(uuid => visible.has(uuid));
       if (allowed.length) pingBindings[id] = allowed;
     }
     return { available: true, configuredFamilies: Object.fromEntries(uuids.map(id => [id, configured[id] || []])), nodes, access: admin ? "admin" : "public",
-      pingBindings,
+      pingBindings, defaultPlanNodes: Object.keys(s.defaultEnrollments || {}).filter(uuid => visible.has(uuid)),
       backfillPending: admin && uuids.some(uuid => routeHistoryQueue.has(uuid)),
       labelMode: s.homeRouteLabelMode || "preferred", showDetails: s.homeRouteShowDetails === true,
       published: uuids.filter(id => (s.homeRouteNodes || []).includes(id)), display: s.homeRouteDisplay !== false,
@@ -704,7 +745,7 @@ function registerReportController(ctx, native) {
         // Cached inventory must have been refreshed by this plugin version. Fail closed.
         const visible = new Set(s.inventory.filter(n => n.publicVisible === true).map(n => n.uuid));
         const allowed = (s.homeRouteNodes || []).filter(id => visible.has(id));
-        ctx.respond(res, 200, { ...homePayload(s, allowed),
+        ctx.respond(res, 200, { ...homePayload(s, allowed, false, visible),
           diagnostics: homeDiagnostics.summary(s.homeDiagnosticNodes, s.workers, visible, s.homeDiagnosticDisplay) });
       });
     } catch (_error) { ctx.respond(res, 503, { error: "线路摘要暂不可用" }); }
@@ -1190,21 +1231,6 @@ function registerReportController(ctx, native) {
       });
       recovered = true;
     }
-    const onlineFirst = s.inventory.filter(node =>
-      s.defaultEnrollments?.[node.uuid]?.firstPlans.length && native.online(s, "node:" + node.uuid));
-    if (onlineFirst.length) {
-      for (const suite of s.reportSuites.filter(plan => plan.enabled)) {
-        const nodes = onlineFirst.filter(node => suite.clients.includes(node.uuid) &&
-          s.defaultEnrollments[node.uuid].firstPlans.includes(suite.id)).map(node => node.uuid);
-        if (!nodes.length) continue;
-        for (const mod of suite.modules.filter(value => value.enabled && value.nextAt > now)) {
-          s.reportDispatch.push({ suiteId: suite.id, module: mod.module, batchId: crypto.randomUUID(),
-            plannedAt: now + (mod.module === "china-speed" ? 60000 : 0), nodes, cursor: 0 });
-        }
-      }
-      for (const node of onlineFirst) s.defaultEnrollments[node.uuid].firstPlans = [];
-      changed = true;
-    }
     for (const suite of s.reportSuites.filter((p) => p.enabled))
       for (const mod of suite.modules.filter(
         (m) => m.enabled && m.nextAt <= now,
@@ -1216,6 +1242,36 @@ function registerReportController(ctx, native) {
         mod.nextAt = M.next(mod.timing, now);
         changed = true;
       }
+    const onlineFirst = s.inventory.filter(node =>
+      s.defaultEnrollments?.[node.uuid]?.firstPlans.length && native.online(s, "node:" + node.uuid));
+    if (onlineFirst.length) {
+      for (const suite of s.reportSuites.filter(plan => plan.enabled)) {
+        const nodes = onlineFirst.filter(node => suite.clients.includes(node.uuid) &&
+          s.defaultEnrollments[node.uuid].firstPlans.includes(suite.id)).map(node => node.uuid);
+        if (!nodes.length) continue;
+        for (const mod of suite.modules.filter(value => value.enabled)) {
+          let batch;
+          for (const uuid of nodes) {
+            let work = pendingDispatch(s, suite.id, mod.module, uuid);
+            // Reuse scheduled work already queued for this node and module.
+            if (!work) {
+              if (!batch) {
+                batch = { suiteId: suite.id, module: mod.module, batchId: crypto.randomUUID(),
+                  plannedAt: now + (mod.module === "china-speed" ? 60000 : 0), nodes: [], cursor: 0 };
+                s.reportDispatch.push(batch);
+              }
+              batch.nodes.push(uuid);
+              work = batch;
+            }
+            const enrollment = s.defaultEnrollments[uuid];
+            (enrollment.firstRuns ||= []).push({ suiteId: suite.id, module: mod.module, family: mod.family,
+              batchId: work.batchId, roundId: dispatchRoundId(work, uuid) });
+          }
+        }
+      }
+      for (const node of onlineFirst) s.defaultEnrollments[node.uuid].firstPlans = [];
+      changed = true;
+    }
     if (s.reportDispatch.length) scheduleDispatch();
     // Retention uses its own resumable cursor and expiry deadlines. Never scan
     // all nodes/history/receipts synchronously inside the hourly scheduler.

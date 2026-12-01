@@ -25,13 +25,14 @@ class AgentValidationTests(unittest.TestCase):
     def tearDown(self):
         AGENT.close_outbox_scans()
 
-    def test_default_setup_uses_working_families_and_requires_speed_confirmation(self):
+    def test_default_setup_uses_working_families_and_enables_speed_by_default(self):
         config = {"nodeUuid": TASK["taskId"]}
         for answers, available, expected in [
-            (["", "", ""], ["4"], {"families": ["4"], "speedFamilies": [], "runNow": True}),
-            (["", "6", "n"], ["4", "6"], {"families": ["4", "6"], "speedFamilies": ["6"], "runNow": False}),
+            (["", "1,广东", "", ""], ["4"], {"families": ["4"], "provinces": ["北京", "广东"], "speedFamilies": ["4"], "runNow": True}),
+            (["", "", "6", "n"], ["4", "6"], {"families": ["4", "6"], "provinces": [], "speedFamilies": ["6"], "runNow": False}),
+            (["", "0", "n", "n"], ["6"], {"families": ["6"], "provinces": [], "speedFamilies": [], "runNow": False}),
         ]:
-            with self.subTest(answers=answers), patch.object(AGENT, "api_request", return_value={"speedMiBPerFamily": 288}) as api, patch.object(AGENT, "outbound_family", side_effect=lambda family: family in available), patch("builtins.input", side_effect=answers), patch("builtins.print"):
+            with self.subTest(answers=answers), patch.object(AGENT, "api_request", return_value={"speedMiBPerFamily": 288, "provinces": ["北京", "广东"]}) as api, patch.object(AGENT, "outbound_family", side_effect=lambda family: family in available), patch("builtins.input", side_effect=answers), patch("builtins.print"):
                 AGENT.configure_default_plans(config)
                 api.assert_has_calls([
                     call(config, "default-plans"),
@@ -44,6 +45,20 @@ class AgentValidationTests(unittest.TestCase):
                 AGENT.configure_default_plans({})
                 api.assert_called_once_with({}, "default-plans")
                 probe.assert_not_called()
+
+    def test_progress_refreshes_real_job_counts_and_can_be_detached(self):
+        running = {"ping": {"pending": True}, "jobs": [{"family": "6", "module": "china-speed", "state": "queued"}]}
+        complete = {"ping": {"pending": False, "count": 3}, "jobs": [
+            {"family": "6", "module": "china-speed", "state": "complete", "counts": {"completed": 18, "expected": 18}},
+        ]}
+        with patch.object(AGENT, "api_request", return_value=complete) as api, patch.object(AGENT.time, "sleep"), patch("builtins.print") as out:
+            AGENT.show_progress({}, running)
+            api.assert_called_once_with({}, "default-plans")
+            self.assertIn("18/18", str(out.call_args_list))
+        with patch.object(AGENT, "api_request") as api, patch.object(AGENT.time, "sleep", side_effect=KeyboardInterrupt), patch("builtins.print") as out:
+            AGENT.show_progress({}, running)
+            api.assert_not_called()
+            self.assertIn("后台检测继续执行", str(out.call_args_list))
 
     def test_prepare_rejects_root_or_mismatched_service_identity_before_filesystem_changes(self):
         config = {"nodeUuid": TASK["taskId"], "role": "node"}

@@ -56,7 +56,28 @@ import json, sys
 logs = json.load(sys.stdin)["data"]["logs"]
 assert "[plugin] loaded blackwhite-network-observatory" in logs, logs
 assert "Blackwhite native scheduler:" not in logs, logs
+assert "Blackwhite 默认 TCPing 配置:" not in logs, logs
 '
+}
+
+wait_for_pings() {
+  assigned=$1
+  attempt=0
+  until api /api/admin/ping/ --cookie "$cookie" | python3 -c '
+import json, sys
+tasks = json.load(sys.stdin)["data"]
+assert len(tasks) == 186, len(tasks)
+assert all(task["type"] == "tcp" and task["interval"] == 60 and not task["default_on"] for task in tasks)
+assigned = {task["name"]: task["clients"] for task in tasks if task["clients"]}
+assert assigned == ({name: [sys.argv[2]] for name in ("北京电信v4", "北京联通v4", "北京移动v4")} if sys.argv[1] == "yes" else {}), assigned
+' "$assigned" "$node" 2>"$test_dir/ping-error"; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 45 ]; then
+      cat "$test_dir/ping-error" >&2
+      return 1
+    fi
+    sleep 1
+  done
 }
 
 wait_for /api/install/status
@@ -74,15 +95,30 @@ assert catalog.get("inventoryError") == "", catalog
 '
 check_plugin_log
 test -s "$test_dir/data/plugin-data/$plugin/native-state.json"
+wait_for_pings no
 
 # Creating the first credential also reads a previously nonexistent state.json.
 token=$(api "$observatory/nodes/$node/token" --cookie "$cookie" --data '{}' |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
 api "$observatory/workers/node/$node/verify" --header "Authorization: Bearer $token" --data '{}' >/dev/null
+api "$observatory/workers/node/$node/default-plans" --header "Authorization: Bearer $token" \
+  --data '{"families":["4"],"provinces":["北京"],"speedFamilies":["4"],"runNow":true}' | python3 -c '
+import json, sys
+status = json.load(sys.stdin)
+assert status["selectedProvinces"] == ["北京"] and len(status["provinces"]) == 31, status
+assert len(status["jobs"]) == 4 and all(job["state"] == "queued" for job in status["jobs"]), status
+'
+wait_for_pings yes
+api /api/blackwhite-network-observatory/v3/home-routes --cookie "$cookie" | python3 -c '
+import json, sys
+bindings = json.load(sys.stdin)["pingBindings"]
+assert list(bindings.values()) == [[sys.argv[1]]] * 3, bindings
+' "$node"
 
 docker restart --time 5 "$container" >/dev/null
 wait_for "$observatory/catalog" --cookie "$cookie"
 api "$observatory/workers/node/$node/verify" --header "Authorization: Bearer $token" --data '{}' >/dev/null
+wait_for_pings yes
 check_plugin_log
 
 echo "Komari 1.6.2: empty storage, credential creation, catalogue and restart passed."

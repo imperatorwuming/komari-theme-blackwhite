@@ -9,7 +9,7 @@ import {
   revokeNodeToken,
   setWorkerUpdatePolicy,
 } from "@/services/nativeObservatory";
-import { formatNetworkTime, installCommand, resetNodeCommand } from "./shared";
+import { formatNetworkTime, installCommand, resetNodeCommand, uninstallCommand } from "./shared";
 import { NetworkDrawer } from "./NetworkDrawer";
 import { NodeSwitcher } from "@/components/instance/NodeSwitcher";
 
@@ -128,6 +128,12 @@ export function MeasurementPointsPanel({
           <button disabled={!selected || busy} onClick={() => void act(() => navigator.clipboard.writeText(maintenanceCommand), registered ? "升级命令已复制，现有凭证保持不变" : "安装命令已复制")}>{registered ? "复制升级命令" : "复制安装命令"}</button>
           <small>以 root 登录时省略 sudo。128 MiB VPS 建议轻量模式；轻量模式不自动安装 NextTrace 等可选工具。完整检测运行时还需要挂载权限及足够磁盘空间，受限容器或小规格 VPS 可能无法运行。</small>
         </div>
+        {registered && <details className="measurement-install">
+          <summary>卸载探测器</summary>
+          <p>在该 VPS 执行命令并确认后，会移除本机的 Blackwhite 探测器、测量点、凭证和缓存。Komari Agent、面板里的检测方案与历史记录会保留。</p>
+          <pre><code>{uninstallCommand}</code></pre>
+          <button disabled={busy} onClick={() => void act(() => navigator.clipboard.writeText(uninstallCommand), "卸载命令已复制")}>复制卸载命令</button>
+        </details>}
         {data.runnerRelease && <div className="measurement-auto-update"><label className="network-check"><input type="checkbox" checked={data.updatePolicies["node:" + selected]?.enabled || false} disabled={busy || !registered} onChange={e => void act(() => setWorkerUpdatePolicy("node", selected, e.target.checked), "自动更新偏好已保存")} />允许此 VPS 自动更新探测器</label><p>默认关闭。维护服务约每小时检查兼容版本和检测依赖，空闲时执行。共用同一机器的接入身份均需允许。</p>{data.updates["node:" + selected] && <small role="status">{data.updates["node:" + selected].message} · {formatNetworkTime(data.updates["node:" + selected].at)}</small>}</div>}
         {!registered && <button disabled={busy || !selected} onClick={() => void issue()}>生成 VPS 接入凭证</button>}
         {registered && <details className="measurement-credentials"><summary>凭证管理</summary><p>仅在密钥遗失或需要轮换时重置。升级探测器不需要更换凭证。</p>

@@ -6,13 +6,13 @@ import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { useHomeRoutes, useHomeSpeeds } from "@/hooks/useHomeRoutes";
 import { useCardCheck } from "@/hooks/useCardChecks";
 import { CardCheckFeedback } from "@/components/node/CardCheckControls";
-import { buildHomepagePingCompareUrl, buildHomepagePingSourceRows, type HomepagePingSourceRow } from "@/utils/homepagePingSources";
+import { buildHomepagePingCompareUrl, buildHomepagePingSourceRows, pingLossMetric, pingSourceRegion, type HomepagePingSourceRow } from "@/utils/homepagePingSources";
 import { formatDisplayDateTime } from "@/utils/timeDisplay";
 import type { PingOverviewSample } from "@/types/komari";
 import { routeHeadline } from "@/utils/carrierRoutePresentation";
 import type { RouteEvidence } from "@/services/homeRoutes";
 import type { HomeSpeedNode, SpeedValue } from "@/services/homeSpeeds";
-import { FAMILIES, identifyPingSource, pingSourceFamily, observationFamilies, type Carrier, type Family } from "./networkCardModel";
+import { CARRIERS, FAMILIES, identifyPingSource, pingSourceFamily, observationFamilies, type Carrier, type Family } from "./networkCardModel";
 
 const RouteDetails = lazy(
   () => import("@/components/node/RouteEvidenceDetails"),
@@ -192,6 +192,7 @@ export const NetworkSummary = memo(function NetworkSummary({
   const routes = useHomeRoutes();
   const speeds = useHomeSpeeds();
   const [city, setCity] = useState("北京");
+  const [pingRegion, setPingRegion] = useState("");
   const [speedDetail, setSpeedDetail] = useState<HomeSpeedNode | null>(null);
   const rows = buildHomepagePingSourceRows(
     ping,
@@ -323,14 +324,23 @@ export const NetworkSummary = memo(function NetworkSummary({
     );
   };
   // Ping summaries can outlive a binding change until the next poll.
-  const crystalRows = rows.flatMap(source => {
-    if (!settings.homepagePingBindings[String(source.taskId)]?.includes(uuid)) return [];
+  const assignedRows = rows.flatMap(source => {
+    const id = String(source.taskId);
+    if (!settings.homepagePingBindings[id]?.includes(uuid) && !routes.data?.pingBindings?.[id]?.includes(uuid)) return [];
     const identity = identifyPingSource(source);
     const carrier = identity?.carrier;
     const family = identity?.family ?? pingSourceFamily(source);
     if (!settings.showPingChart && (!carrier || (!routeFamilies.includes(family) && !speedFamilies.includes(family)))) return [];
-    return [{ carrier, family, source }];
+    return [{ carrier, family, source, region: pingSourceRegion(source.name) }];
   });
+  const regions = [...new Set(assignedRows.flatMap(row => row.region ? [row.region] : []))];
+  const activeRegion = regions.includes(pingRegion) ? pingRegion : regions[0];
+  const crystalRows: { carrier?: Carrier; family: Family; source?: HomepagePingSourceRow }[] =
+    assignedRows.filter(row => !row.region || row.region === activeRegion);
+  if (!crystalRows.length && routes.data?.defaultPlanNodes?.includes(uuid)) {
+    for (const family of FAMILIES.filter(value => routeFamilies.includes(value) || speedFamilies.includes(value)))
+      crystalRows.push(...CARRIERS.map(carrier => ({ carrier, family })));
+  }
   const crystalColumns = [
     "minmax(0, 20fr)",
     routes.data?.display !== false && "minmax(0, 21fr)",
@@ -344,27 +354,33 @@ export const NetworkSummary = memo(function NetworkSummary({
       style={{ "--crystal-network-columns": crystalColumns } as CSSProperties}
     >
       {crystalRows.map(({ carrier, family, source }) => {
-        const name = source.name || `任务 #${source.taskId}`;
+        const name = source?.name || (source ? `任务 #${source.taskId}` : `${carrier}v${family}`);
         return (
-          <div className="crystal-network-row" key={source.taskId} data-family={family} data-carrier={carrier}>
+          <div className="crystal-network-row" key={source?.taskId ?? name} data-family={family} data-carrier={carrier}>
             <strong className="crystal-network-name" title={name}>{name}</strong>
             {routes.data?.display !== false && routePair(carrier, family, name)}
-            {settings.showPingChart && (
+            {settings.showPingChart && (source ? (
               <Link className="crystal-quality" to={buildHomepagePingCompareUrl(uuid, [source.taskId])}
-                aria-label={`${name} 质量历史 · 延迟 ${source.latencyLabel} · ${source.name.endsWith(" TCPing") ? "TCP 连接失败率" : "丢包"} ${source.lossLabel}`}>
+                aria-label={`${name} 质量历史 · 延迟 ${source.latencyLabel} · ${pingLossMetric(source.name)} ${source.lossLabel}`}>
                 <CrystalQuality source={source} />
                 <CrystalQuality source={source} loss />
               </Link>
-            )}
+            ) : <span className="crystal-quality" title="暂无绑定的延迟任务">—</span>)}
             {speeds.data?.display !== false && speedPair(carrier, family)}
           </div>
         );
       })}
-      {(routesVisible || speedsVisible || crystalAction) && (
+      {(routesVisible || speedsVisible || regions.length > 1 || crystalAction) && (
         <footer className="crystal-network-controls">
           {denseView === "standard" && routesVisible && <span>最近检测 {time(routeTimes.at(-1))}</span>}
           {denseView === "standard" && speedsVisible && <span>最近测速 {time(speedTimes.at(-1))} · P1 单连接</span>}
           <div className="crystal-network-actions">
+            {settings.showPingChart && regions.length > 1 && <label className="crystal-city" title="延迟检测地区">
+              <MapPin />
+              <select aria-label="延迟检测地区" value={activeRegion} onChange={event => setPingRegion(event.target.value)}>
+                {regions.map(region => <option key={region}>{region}</option>)}
+              </select>
+            </label>}
             {speedsVisible && (cities.length > 1 || denseView === "standard") && cityPicker}
             {routesVisible && <CheckAction uuid={uuid} module="routes" label="检测线路" />}
             {speedsVisible && <CheckAction uuid={uuid} module="china-speed" label="测速" />}

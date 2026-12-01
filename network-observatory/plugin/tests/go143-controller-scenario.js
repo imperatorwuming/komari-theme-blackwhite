@@ -117,7 +117,7 @@ async function runControllerScenario() {
   });
   await restarted.roundController.syncDefaultPings();
   var home = await invoke("GET", v3 + "/home-routes");
-  if (!setup.enrolled || pings.length !== 18 || Object.keys(home.pingBindings).length !== 18)
+  if (!setup.enrolled || pings.length !== 192 || Object.keys(home.pingBindings).length !== 18)
     throw new Error("Runtime default enrollment did not finish");
   console.log("Official Komari runtime: dual-stack defaults and native TCPing enrollment passed");
   return true;

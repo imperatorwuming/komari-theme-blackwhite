@@ -27,6 +27,7 @@ const files = [
   ["src/timezones.json", resolve(plugin, "src/timezones.json")],
   ["src/home-diagnostics.js", resolve(plugin, "src/home-diagnostics.js")],
   ["src/default-plans.js", resolve(plugin, "src/default-plans.js")],
+  ["src/zstatic-provinces.json", resolve(plugin, "src/zstatic-provinces.json")],
   ["runner/blackwhite-network-observatory-http.service", resolve(root, "network-observatory/runner/blackwhite-network-observatory-http.service")],
   ["runner/http_receiver.py", resolve(root, "network-observatory/runner/http_receiver.py")],
   ["runner/public_speed.py", resolve(root, "network-observatory/runner/public_speed.py")],

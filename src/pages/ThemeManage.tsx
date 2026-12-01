@@ -1128,7 +1128,7 @@ export function ThemeManage() {
         title="主页延迟检测"
         description={
           <>
-            为每台 VPS 选择首页展示的 Ping 任务，支持多选 VPS 批量配置。卡片完整展示已选任务，并始终按配置顺序排列；聚合策略只影响汇总数值。
+            探测器向导选中的省级 TCPing 会自动绑定。还可为每台 VPS 单独或批量添加任务。选择多个省级地区后，可在首页卡片切换地区。
             {" "}
             如果当前还没有可用任务，请先前往
             {" "}
@@ -1149,7 +1149,7 @@ export function ThemeManage() {
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(240px,320px)]">
             <p className="text-xs text-[var(--text-secondary)]">按 VPS 勾选需要展示的任务，拖拽任务可直接调整卡片顺序，也可使用箭头微调。修改后点击页面顶部保存设置。</p>
             <div className="surface-inset flex items-center justify-between gap-3 px-3 py-2 text-[12px] text-[var(--text-secondary)]">
-              <span>首页绑定</span>
+              <span>手动绑定</span>
               <strong className="text-[var(--text-primary)]">
                 {boundClientCount} 节点 · {bindingPairCount} 关系
               </strong>

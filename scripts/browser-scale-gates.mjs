@@ -191,6 +191,7 @@ function isOfficialFixture(fixture) {
 }
 
 function fixturePingTaskNames(fixture) {
+  if (fixture.provincePing) return ["北京电信v4", "北京联通v4", "北京移动v4", "广东电信v4", "广东联通v4", "广东移动v4"];
   if (fixture.crystal) return [...auroraNames, "内网 IPv4", "机房网关", "广州电信·跨境链路-LongProbeName"];
   if (fixture.aurora) return auroraNames;
   if (fixture.luminousReference) return ["电信", "联通", "移动", "电信V6", "联通V6", "移动V6"];
@@ -532,7 +533,7 @@ const server = createServer(async (request, response) => {
     count('home-routes');
     if (fixture.aurora) {
       const data = auroraRoutes(fixture.crystal);
-      return sendJson(response, {...data, diagnostics: fixture.homeDiagnostics, ipCapabilityExpanded: fixture.ipCapabilityExpanded, quickCheck: !fixture.crystal || Boolean(fixture.crystalControls), nodes:fixture.auroraNoMeasurements?{}:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,data.nodes['node-0']])), configuredFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,fixture.auroraRouteFamilies??fixture.auroraFamilies??['4','6']])), quickFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,['4','6']])), ...(fixture.auroraEmpty ? {available:false,nodes:{},configuredFamilies:{"node-0":[]},quickCheck:false,quickFamilies:{}} : {}), display: !fixture.auroraHidden});
+      return sendJson(response, {...data, pingBindings: fixture.provincePing ? Object.fromEntries(fixturePingTaskNames(fixture).map((_, index) => [index + 1, ["node-0"]])) : undefined, diagnostics: fixture.homeDiagnostics, ipCapabilityExpanded: fixture.ipCapabilityExpanded, quickCheck: !fixture.crystal || Boolean(fixture.crystalControls), nodes:fixture.auroraNoMeasurements?{}:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,data.nodes['node-0']])), configuredFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,fixture.auroraRouteFamilies??fixture.auroraFamilies??['4','6']])), quickFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,['4','6']])), ...(fixture.auroraEmpty ? {available:false,nodes:{},configuredFamilies:{"node-0":[]},quickCheck:false,quickFamilies:{}} : {}), display: !fixture.auroraHidden});
     }
     if (fixture.reports) return sendJson(response, { available: true, nodes: Object.fromEntries(nodeList(fixture.nodes).filter(n => fixture.ui || homeRouteNodes.includes(n.uuid)).map(n => [n.uuid,Object.fromEntries(['4','6'].map(f=>[f,cardProjection(projectedRouteFamilies[f],cardStamp(n.uuid,'routes',f))]))])), quickCheck:Boolean(fixture.ui),quickFamilies:fixture.ui?cardFamilies(fixture):{}, published: homeRouteNodes, display: homeRouteDisplay, labelMode: homeRouteLabelMode, showDetails: homeRouteShowDetails, access: fixture.ui ? "admin" : "public" });
     response.writeHead(404, { 'Content-Type':'application/json' });
@@ -1081,6 +1082,7 @@ try {
     await open("/?view=theme-manage", ".studio-visual-options input[value=crystal-light]");
     await shot("studio");
     const network = "/?view=theme-manage&section=network";
+    activeFixture = { ...activeFixture, provincePing: true, crystalPingBindings: {}, auroraFamilies: ["4"] };
     await open(network, ".studio-bindings");
     await shot("network-overview");
     await shot("ping-binding", ".studio-bindings");
@@ -1090,6 +1092,8 @@ try {
     await shot("capabilities", "#network-traffic-reset");
     await open(network + "&panel=agents&nodes=node-0", ".measurement-install");
     await shot("probe", "#network-agents");
+    await select("details.measurement-install summary", "卸载探测器");
+    await shot("probe-uninstall", "details.measurement-install", "center");
     await open(network + "&panel=targets", "#network-targets .network-form");
     await shot("targets", "#network-targets");
     await shot("measurement-point", ".measurement-probes", "center");
@@ -1750,6 +1754,10 @@ try {
     const mutations=requestCounts.get('measurement-maintenance')?.['credential-mutation']||0;
     await cdp.value(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedUpgrade=text}}});Array.from(document.querySelectorAll('.measurement-install button')).find(b=>b.textContent==='复制升级命令').click()`);
     await waitUntil(cdp,`window.__copiedUpgrade?.includes('--upgrade') && window.__copiedUpgrade?.includes('--enable-tcpquality-full')`,2000);
+    await cdp.value(`document.querySelector('details.measurement-install summary').click()`);
+    await waitUntil(cdp,`document.querySelector('details.measurement-install button')?.disabled === false`,2000);
+    await cdp.value(`document.querySelector('details.measurement-install button').click()`);
+    await waitUntil(cdp,`window.__copiedUpgrade?.endsWith('--uninstall')`,2000);
     failGate((requestCounts.get('measurement-maintenance')?.['credential-mutation']||0)===mutations,'copy upgrade rotated a credential');
     failGate(await cdp.value(`!document.querySelector('.measurement-auto-update input').checked`),'automatic updates enabled without consent');
     await waitUntil(cdp,`document.querySelector('.measurement-credentials button')?.disabled===false`,2000);
@@ -1766,6 +1774,17 @@ try {
     }
     await cdp.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
   }
+  activeFixture = { ...activeFixture, aurora: true, crystal: true, provincePing: true, crystalPingBindings: {}, auroraFamilies: ["4"], run: "province-ping" };
+  savedUiSettings = null;
+  await cdp.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/` });
+  await waitUntil(cdp, `document.querySelector('select[aria-label="延迟检测地区"]')?.options.length === 2`, 6000);
+  await cdp.value(`(()=>{const picker=document.querySelector('select[aria-label="延迟检测地区"]');picker.value='广东';picker.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await waitUntil(cdp, `[...document.querySelectorAll('.crystal-network-name')].some(el=>el.textContent==='广东电信v4')`, 2000);
+  await cdp.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/?view=theme-manage&section=network` });
+  await waitUntil(cdp, `document.querySelector('.studio-bindings')?.textContent.includes('探测器自动绑定 · 北京电信v4')`, 4000);
+  activeFixture = { backend: BACKEND_PROFILES.official.id, nodes: 3, ui: true, network: true, reports: true, run: 'measurement-maintenance' };
+  await cdp.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/?view=theme-manage&section=network&panel=agents&nodes=node-0` });
+  await waitUntil(cdp, `document.querySelector('.measurement-auto-update input')?.disabled === false`, 4000);
   await cdp.value(`document.querySelector('.measurement-auto-update input').click()`);
   await waitUntil(cdp,`document.querySelector('.measurement-auto-update input').checked`,2000);
   failGate(pointFixture.updatePolicies['node:node-0']?.enabled===true,'automatic update preference did not persist');

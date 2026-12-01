@@ -26,7 +26,10 @@ with ZipFile(sys.argv[1]) as package:
     package.extractall(sys.argv[2])
 PY
 
-container=$(docker run --detach --network none --volume "$test_dir/data:/app/data" "$image")
+# Keep ownership of the temporary data consistent on Linux and desktop Docker.
+mkdir "$test_dir/cache"
+container=$(docker run --detach --network none --user "$(id -u):$(id -g)" \
+  --volume "$test_dir/data:/app/data" --volume "$test_dir/cache:/app/cache" "$image")
 
 api() {
   endpoint=$1
@@ -39,7 +42,7 @@ wait_for() {
   attempt=0
   while ! api "$@" >/dev/null 2>&1; do
     attempt=$((attempt + 1))
-    if [ "$attempt" -ge 45 ]; then
+    if [ "$attempt" -ge 45 ] || [ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]; then
       echo "Komari 1.6.2 test endpoint unavailable: $1" >&2
       return 1
     fi

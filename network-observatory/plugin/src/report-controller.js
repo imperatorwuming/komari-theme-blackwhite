@@ -40,6 +40,8 @@ function registerReportController(ctx, native) {
   const homeRoutes = require("./home-routes.js").homeRouteStore(ctx.storageDir, ctx.isMissingFile);
   const homeSpeeds = require("./home-speeds.js").homeSpeedStore(ctx.storageDir, ctx.isMissingFile);
   const homeDiagnostics = homeDiagnosticsStore(ctx.storageDir, ctx.isMissingFile);
+  const youtubeHistoryChecked = new Set();
+  let youtubeHistoryTimer = null;
   const speedHistoryChecked = new Set();
   const speedHistoryQueue = new Map();
   let speedHistoryTimer = null;
@@ -508,6 +510,37 @@ function registerReportController(ctx, native) {
       return false;
     }
   }
+  function findYoutubeEvidence(uuid, family, order, at) {
+    for (const { id } of store.roundsAt(uuid, "media-unlock", order)) {
+      const slot = store.get(uuid, id, false)?.slots.find(value =>
+        value.id === "media-unlock:" + family && value.completedAt === at);
+      if (slot?.metrics?.services?.Youtube?.status !== "blocked") continue;
+      const check = slot.metrics.mediaEvidence?.Youtube?.regionRestriction;
+      if (check?.status === "blocked" && check.region === "CN") return slot.metrics.mediaEvidence;
+    }
+  }
+  function youtubeHistoryNodes(s) {
+    return new Set([...(s.homeDiagnosticNodes?.["media-unlock"] || []), ...Object.keys(s.defaultEnrollments || {})]);
+  }
+  function scheduleYoutubeHistory(s) {
+    if (youtubeHistoryTimer !== null || ![...youtubeHistoryNodes(s)].some(uuid => !youtubeHistoryChecked.has(uuid))) return;
+    // Recover the existing card projection from its own round and address
+    // family, in small background batches without scheduling new measurements.
+    youtubeHistoryTimer = later(() => {
+      youtubeHistoryTimer = null;
+      if (!storageAlive()) return;
+      void native.lock(() => {
+        const current = native.read();
+        const pending = [...youtubeHistoryNodes(current)].filter(uuid => !youtubeHistoryChecked.has(uuid));
+        for (const uuid of pending.slice(0, 2)) {
+          try { homeDiagnostics.recoverYoutube(uuid, findYoutubeEvidence); }
+          catch (error) { console.error("Blackwhite YouTube snapshot recovery:", String(error.message || error)); }
+          youtubeHistoryChecked.add(uuid);
+        }
+        scheduleYoutubeHistory(current);
+      }).catch(error => console.error("Blackwhite YouTube history recovery:", String(error.message || error)));
+    }, 250);
+  }
   function scheduleDispatch() {
     if (dispatchTimer !== null) return;
     dispatchTimer = later(() => {
@@ -736,6 +769,7 @@ function registerReportController(ctx, native) {
     if (ipCapabilityExpanded !== undefined) s.ipCapabilityExpanded = ipCapabilityExpanded;
     s.revision++;
     native.save(s);
+    scheduleYoutubeHistory(s);
     ctx.respond(res, 200, { revision: s.revision });
   });
   ctx.server.route("GET", BASE + "/public/routes", async (_req, res) => {
@@ -1185,6 +1219,7 @@ function registerReportController(ctx, native) {
     state(s);
     const now = Date.now();
     let changed = false;
+    scheduleYoutubeHistory(s);
     if (s.homeRouteProjectionVersion !== 3 && s.inventory.length) {
       rebuildHomeRoutes(s.inventory.map(n => n.uuid));
     }

@@ -2,7 +2,7 @@
 
 **安装主题 → 安装插件 → 安装探测器**。完成三步后，所选检测会按计划自动运行。你可以在首页卡片或「节点详情 → 网络检测」查看结果。
 
-本指南适用于 **komari-theme-blackwhite 2.0.0、Blackwhite 网络观测插件 2.0.0 和 Blackwhite 探测器 2.0.0**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
+本指南适用于 **komari-theme-blackwhite 2.0.1、Blackwhite 网络观测插件 2.0.1 和 Blackwhite 探测器 2.0.1**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
 
 | 部署位置 | 组件与职责 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 ## 1. 安装面板插件
 
-1. 在 [Release v2.0.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.0.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.0.0.zip.sha256` 核验。
+1. 在 [Release v2.0.1](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.0.1.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.0.1.zip.sha256` 核验。
 2. 登录 Komari 管理后台，进入 **插件 → 插件管理**，上传完整 ZIP。安装后打开插件的启用开关，检查权限内容并授权。
 3. 插件声明 Node 兼容运行环境、自定义 API 路由及系统 RPC 权限。系统 RPC 用于读取节点清单和维护 Komari 原生延迟检测任务。启用后确认插件状态为运行中，再回到主题的 **Blackwhite 工作室 → 网络观测**。
 4. 正式面板应使用探测器能够访问且证书有效的 **HTTPS** 地址。若使用反向代理，将面板页面和 `/api/blackwhite-network-observatory/` 一并转发到 Komari。确保 VPS 能访问该面板、GitHub 发布页与所选检测目标。
@@ -26,7 +26,7 @@
 1. 打开 **网络观测 → 探测器与测量点**。在「VPS 探测器」选择与当前 VPS 对应的节点。新节点显示「未接入」。选择安装模式（自动、轻量或完整），再点「生成 VPS 接入凭证」。
 2. 复制安装命令。SSH 登录该 VPS，在普通用户的 shell 粘贴并执行；命令使用 `sudo`，需要管理员权限。若在 Alpine 以 root 登录，将命令中的 `sudo` 去掉。脚本会从发布页下载包并核验 SHA-256。
 3. 按提示输入节点专属探测器密钥。终端不回显密钥。**请保存密钥，避免将它写入命令、日志或截图。** 此处使用工作室生成的凭证。随后按[安装向导](#3-安装时选择默认检测)选择省级测点、每周测速和首轮执行。
-4. 看到「接入成功」后，回到探测器面板确认版本 `2.0.0` 和「在线」。需要排查本机服务时，可运行以下命令。
+4. 看到「接入成功」后，回到探测器面板确认版本 `2.0.1` 和「在线」。需要排查本机服务时，可运行以下命令。
 
 ```sh
 # Debian / Ubuntu / 其他 systemd 系统

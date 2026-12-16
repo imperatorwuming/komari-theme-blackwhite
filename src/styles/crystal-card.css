@@ -643,6 +643,19 @@ a.crystal-quality:hover { filter: brightness(.93); }
   font-size: clamp(7px, 2.35cqi, 19px);
   white-space: nowrap;
 }
+.crystal-meta-switch {
+  display: inline-flex;
+  gap: .18em;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.crystal-meta-switch svg { width: 1em; height: 1em; color: var(--crystal-blue); }
 .crystal-diagnostic-badge {
   display: block;
   padding: .3em .1em;
@@ -679,6 +692,10 @@ a.crystal-quality:hover { filter: brightness(.93); }
 .crystal-diagnostic-badge[data-tone="info"] + .crystal-unlock-tags span {
   background: var(--crystal-arrow-blue);
   color: var(--crystal-blue);
+}
+.crystal-diagnostic-badge:is([data-tone="bad"], [data-tone="neutral"], [data-tone="warn"]) + .crystal-unlock-tags span:not([data-mode]) {
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
 }
 .crystal-diagnostic-empty { margin: .7em .3em .35em; color: var(--text-secondary); }
 .crystal-risk {

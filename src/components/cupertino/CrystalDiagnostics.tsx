@@ -1,8 +1,9 @@
 import { memo, useId, useState, type ComponentProps } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowLeftRight, ChevronDown } from "lucide-react";
 import { NetworkSummary } from "./NetworkSummary";
 import { useHomeRoutes } from "@/hooks/useHomeRoutes";
-import { IP_PROVIDERS, MEDIA_SERVICES, RISK_PROVIDERS, dbIpRisk, ipKinds, ipLocationType, isYoutubeChina, mediaDescriptions, mediaStatuses, riskPresentation, riskValue, type HomeDiagnosticNode } from "@/services/homeDiagnostics";
+import { IP_PROVIDERS, MEDIA_SERVICES, RISK_PROVIDERS, dbIpRisk, ipKinds, ipLocationType, isYoutubeChina, riskPresentation, riskValue, type HomeDiagnosticNode } from "@/services/homeDiagnostics";
+import { mediaStatuses, mediaTooltip } from "@/services/mediaPresentation";
 import { regionLabel } from "@/utils/regionLabel";
 import { formatDisplayDateTime } from "@/utils/timeDisplay";
 
@@ -105,18 +106,31 @@ function MediaUnlock({ snapshot, family, timeZone }: {
   snapshot: NonNullable<HomeDiagnosticNode["media-unlock"]>[Family]; family: Family; timeZone: string;
 }) {
   const services = snapshot?.services;
+  const [showAI, setShowAI] = useState(false);
+  const both = Boolean(services?.Meta && services.MetaAI);
+  const meta = services?.Meta && !(both && showAI) ? "Meta" : "MetaAI";
   return (
     <section className="crystal-capability-unlock" aria-label="解锁"
       title={snapshot ? `解锁检测 ${formatDisplayDateTime(Date.parse(snapshot.at), timeZone)}` : undefined}>
       {snapshot?.state === "failed" ? <p className="crystal-diagnostic-empty">最近检测未取得解锁结果</p> : services ? (
         <ul className="crystal-unlock-list">
           {(Object.entries(MEDIA_SERVICES) as [keyof typeof MEDIA_SERVICES, string][]).map(([key, label]) => {
+            const metaCell = key === "Meta" || key === "MetaAI";
+            if (metaCell && key !== meta) return null;
             const row = services[key];
             const china = isYoutubeChina(key, row);
-            const tone = row?.status === "unlocked" ? "good" : row?.status === "blocked" ? "bad" : row?.status === "partial" ? "warn"
-              : row?.status === "region" || row?.status === "reachable" ? "info" : "neutral";
-            return <li key={key} title={mediaDescriptions[key]}>
-              <strong title={key === "AmazonPrimeVideo" ? "Amazon Prime Video" : undefined}>{key === "AmazonPrimeVideo" ? "AmazonPV" : label}</strong>
+            const status = row?.status ?? "unknown";
+            const tone = ["unlocked", "reachable"].includes(status) ? "good" : ["blocked", "restricted"].includes(status) ? "bad"
+              : ["partial", "challenge", "denied", "conditional", "rate-limited"].includes(status) ? "warn"
+              : ["region", "region-supported", "api-reachable"].includes(status) ? "info" : "neutral";
+            return <li key={metaCell ? "meta" : key} title={mediaTooltip(key, row)}>
+              {metaCell && both ? <strong><button type="button" className="crystal-meta-switch"
+                aria-label={`当前为 ${label}，切换至 ${showAI ? "Meta" : "Meta AI"}`}
+                onClick={event => { event.stopPropagation(); setShowAI(!showAI); }}>
+                {label}<ArrowLeftRight aria-hidden="true" />
+              </button></strong> : <strong title={key === "AmazonPrimeVideo" ? "Amazon Prime Video" : undefined}>
+                {key === "AmazonPrimeVideo" ? "AmazonPV" : label}
+              </strong>}
               <span className="crystal-diagnostic-badge" data-tone={tone} data-region-restriction={china ? "CN" : undefined}>
                 {china ? "中国 CN" : row ? mediaStatuses[row.status] : "未知"}
               </span>

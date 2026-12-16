@@ -2,7 +2,7 @@
 
 **安装主题 → 安装插件 → 安装探测器**。完成三步后，所选检测会按计划自动运行。你可以在首页卡片或「节点详情 → 网络检测」查看结果。
 
-本指南适用于 **komari-theme-blackwhite 2.1.0、Blackwhite 网络观测插件 2.1.0 和 Blackwhite 探测器 2.1.0**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
+本指南适用于 **komari-theme-blackwhite 2.2.0、Blackwhite 网络观测插件 2.2.0 和 Blackwhite 探测器 2.2.0**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
 
 | 部署位置 | 组件与职责 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 ## 1. 安装面板插件
 
-1. 在 [Release v2.1.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.1.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.1.0.zip.sha256` 核验。
+1. 在 [Release v2.2.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.2.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.2.0.zip.sha256` 核验。
 2. 登录 Komari 管理后台，进入 **插件 → 插件管理**，上传完整 ZIP。安装后打开插件的启用开关，检查权限内容并授权。
 3. 插件声明 Node 兼容运行环境、自定义 API 路由及系统 RPC 权限。系统 RPC 用于读取节点清单和维护 Komari 原生延迟检测任务。启用后确认插件状态为运行中，再回到主题的 **Blackwhite 工作室 → 网络观测**。
 4. 正式面板应使用探测器能够访问且证书有效的 **HTTPS** 地址。若使用反向代理，将面板页面和 `/api/blackwhite-network-observatory/` 一并转发到 Komari。确保 VPS 能访问该面板、GitHub 发布页与所选检测目标。
@@ -26,7 +26,7 @@
 1. 打开 **网络观测 → 探测器与测量点**。在「VPS 探测器」选择与当前 VPS 对应的节点。新节点显示「未接入」。选择安装模式（自动、轻量或完整），再点「生成 VPS 接入凭证」。
 2. 复制安装命令。SSH 登录该 VPS，在普通用户的 shell 粘贴并执行；命令使用 `sudo`，需要管理员权限。若在 Alpine 以 root 登录，将命令中的 `sudo` 去掉。脚本会从发布页下载包并核验 SHA-256。
 3. 按提示输入节点专属探测器密钥。终端不回显密钥。**请保存密钥，避免将它写入命令、日志或截图。** 此处使用工作室生成的凭证。随后按[安装向导](#3-安装时选择默认检测)选择省级测点、每周测速和首轮执行。
-4. 看到「接入成功」后，回到探测器面板确认版本 `2.1.0` 和「在线」。需要排查本机服务时，可运行以下命令。
+4. 看到「接入成功」后，回到探测器面板确认版本 `2.2.0` 和「在线」。需要排查本机服务时，可运行以下命令。
 
 ```sh
 # Debian / Ubuntu / 其他 systemd 系统
@@ -161,17 +161,23 @@ sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configur
 
 先更新面板插件，再更新主题和探测器。更新完成后，可立即运行现有的 IP 质量和解锁方案，或等待下一次定时检测。晶透卡片按 IPv4 和 IPv6 展示注册地、使用地和 IP 类型。类型按 MaxMind 的两个地区是否一致分类。一致时显示「原生IP」，地区相异时显示「广播IP」，任一地区缺失时显示「未知」。IPinfo Lite 可提供使用地。
 
-现有的七项解锁检测加入了以下五项。到「节点详情 → 网络检测」打开相应轮次，展开「查看各来源的判定依据」可逐项核对结果。
+流媒体检测会分组运行固定版本的 mihomoQ/IPQuality，由 RegionRestrictionCheck 和独立 AI 检测补充。探测器在执行前校验脚本的 SHA-256，单组超时仍会保留已取得的结果。到「节点详情 → 网络检测」打开相应轮次，展开「查看各来源的判定依据」可核对网页、地区和复核结果。
 
 | 服务 | 检测依据 |
 | --- | --- |
-| Claude | 地区限制页面或跳转。网页登录入口可达时标记「可访问」 |
-| Gemini | 网页功能开关和服务地区 |
-| Meta AI | 网页应用加载标记或地区限制标记 |
+| Claude | 地区限制页面、登录入口和同地址族的地区依据。受支持地区的依据可在网页需要验证时单独展示 |
+| Gemini | 网页应用标记、功能开关和服务地区。有地区条件时显示「有条件」，功能信号冲突写入报告 |
+| Meta 和 Meta AI | 分别检测社交服务和 AI 网页。点击晶透卡片的「Meta ⇄」可切换查看 |
 | Spotify | 注册服务返回的市场开放状态 |
 | IGAudio | Instagram 公开样本的音乐静音状态，结果可能随曲目变化 |
 
-仅识别到地区时显示「仅地区」。遇到验证页、限流或网络故障，且各来源都没有可用结果时显示「未知」。已有报告保留原有结果。
+仅识别到地区时显示「仅地区」。网页验证、拒绝、限流和服务异常有独立状态。Claude 和 Meta AI 在网页状态待确认时，会匿名核对服务接口的认证响应。报告保留网页和接口各自的结果。「接口可达」指确认收到符合预期的认证要求。
+
+### 按 VPS 开启浏览器深度检测
+
+在 **主题管理 → 网络观测 → 浏览器深度检测** 勾选要复核 Claude 或 Meta AI 的 VPS 并保存。默认全部关闭，手动和定时任务均从下一次领取任务起使用新设置。通过浏览器识别到的地区限制、登录入口或对话界面，会记录在轮次报告及导出 JSON 中。
+
+在选中的 VPS 预装 Chromium 或 Google Chrome，并允许探测器以非 root 账号在浏览器沙箱中运行。每个探测器最多同时启动一个临时浏览器，页面观察限时 17 秒。未发现浏览器、可用内存低于 384 MiB 或对应地址族不可用时，报告会保留网页和接口结果，并记录浏览器复核状态。
 
 ## 7. 故障检查
 

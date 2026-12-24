@@ -1,3 +1,4 @@
+import { stanceIpSchema, stanceMediaSchema } from "./stance";
 import { z } from "zod";
 
 export const diagnosticModules = ["ip-quality", "media-unlock"] as const;
@@ -77,9 +78,9 @@ const snapshot = {
 export const ipProvidersSchema = z.partialRecord(z.enum(IP_PROVIDERS), ipRow);
 export const riskScoresSchema = z.partialRecord(z.enum(RISK_PROVIDERS), score);
 export const mediaServicesSchema = z.partialRecord(mediaNames, mediaRow);
-const ipSnapshot = z.object({ ...snapshot, providers: ipProvidersSchema, riskScores: riskScoresSchema.optional(),
+const ipSnapshot = z.object({ ...snapshot, stance: stanceIpSchema.optional(), providers: ipProvidersSchema.optional(), riskScores: riskScoresSchema.optional(),
   ipMode: z.enum(["full", "lite"]).optional(), dbIpScore: dbIpScoreSchema.optional(), ipLocation: ipLocationSchema.optional() });
-const mediaSnapshot = z.object({ ...snapshot, services: mediaServicesSchema });
+const mediaSnapshot = z.object({ ...snapshot, stance: stanceMediaSchema.optional(), services: mediaServicesSchema.optional() });
 
 export const diagnosticNodesSchema = z.record(z.string(), z.object({
   "traffic-reset": z.object({

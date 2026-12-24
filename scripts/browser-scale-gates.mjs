@@ -1696,6 +1696,11 @@ try {
     await cdp.value(`document.querySelector('.report-workspace-heading button').click()`);
     await waitUntil(cdp,`document.querySelector('.report-plan-panel')!==null`,6000);
     failGate(await cdp.value(`document.documentElement.scrollWidth<=innerWidth+1`),'unified network center overflows mobile');
+    const flexiblePresets = ['国际完整', '大陆公共测速 · 泰尔', '大陆线路'];
+    for (const label of flexiblePresets) {
+      await cdp.value(`[...document.querySelectorAll('.report-preset-grid button')].find(b=>b.querySelector('strong').textContent.trim()===${JSON.stringify(label)}).click()`);
+    }
+    await cdp.value(`[...document.querySelectorAll('.report-plan-module label')].find(l=>l.textContent.includes('确认全速流量')).querySelector('input').click()`);
     await cdp.value(`Array.from(document.querySelectorAll('.report-preset-grid button')).find(b=>b.textContent.includes('TcpQuality 完整检测')).click()`);
     failGate(await cdp.value(`document.querySelector('.report-plan-panel').textContent.includes('--enable-tcpquality-full') && document.querySelector('.report-plan-panel').textContent.includes('700 MiB')`), 'full TcpQuality setup requirements missing');
     await cdp.value(`Array.from(document.querySelectorAll('.report-preset-grid button')).find(b=>b.textContent.includes('NodeQuality 完整检测')).click()`);
@@ -1705,6 +1710,16 @@ try {
     }
     await cdp.value(`Array.from(document.querySelectorAll('.report-plan-steps button')).find(b=>b.textContent.includes('定时时间')).click()`);
     failGate(await cdp.value(`['IP质量检测','流媒体和AI解锁检测'].every(label=>[...document.querySelectorAll('.report-plan-module')].some(p=>p.querySelector('h3')?.textContent.includes(label) && p.querySelector('.report-schedule-rules')))`), 'IP and unlock did not receive the full schedule editor');
+    for (const label of flexiblePresets) {
+      const panel = `[...document.querySelectorAll('.report-plan-module')].find(p=>p.querySelector('h3')?.textContent.includes(${JSON.stringify(label)}))`;
+      failGate(await cdp.value(`(() => {
+        const editor = ${panel}.querySelector('.report-schedule-rules');
+        if (!editor || [...editor.querySelector('select').options].map(o=>o.value).join() !== 'interval,daily,every-days,weekly') return false;
+        editor.querySelector(':scope > button').click();
+        return true;
+      })()`), label + ' lacks full scheduling');
+      await waitUntil(cdp, `${panel}.querySelectorAll('.report-schedule-rule input[type=date]').length===1`, 2000);
+    }
     await cdp.value(`document.querySelector('.report-plan-module select').value='daily';document.querySelector('.report-plan-module select').dispatchEvent(new Event('change',{bubbles:true}))`);
     await waitUntil(cdp,`document.querySelector('.report-plan-panel input[placeholder="04:00, 21:00"]')!==null`,2000);
     await cdp.value(`document.querySelector('.report-plan-panel input[placeholder="04:00, 21:00"]').focus();document.querySelector('.report-plan-panel input[placeholder="04:00, 21:00"]').select()`);
@@ -1736,6 +1751,12 @@ try {
     failGate(await cdp.value(`document.querySelector('.report-saved-plans').compareDocumentPosition(document.querySelector('.report-plan-steps')) & Node.DOCUMENT_POSITION_FOLLOWING`),'saved plans not above editor');
     await cdp.value(`document.querySelector('.report-saved-plan-select').click()`);
     failGate(await cdp.value(`document.querySelector('.report-saved-plan-select').getAttribute('aria-pressed')==='true'`),'saved plan card did not select plan');
+    await cdp.value(`document.querySelector('.report-plan-steps button:nth-child(2)').click()`);
+    failGate(await cdp.value(`${JSON.stringify(flexiblePresets)}.every(label=>{
+      const p=[...document.querySelectorAll('.report-plan-module')].find(p=>p.querySelector('h3')?.textContent.includes(label));
+      return p?.querySelectorAll('.report-schedule-rule').length===2 && p.querySelector('input[type=date]')?.value;
+    })`), 'Saved schedule rules did not survive reopening the three presets');
+    await cdp.value(`document.querySelector('.report-plan-steps button:first-child').click()`);
     if(process.env.BROWSER_GATE_SCREENSHOT){ await cdp.value(`document.querySelector('.report-saved-plans').scrollIntoView({block:'start'})`); await captureScreenshot(cdp,`${process.env.BROWSER_GATE_SCREENSHOT}.saved-plans-${appearance}.png`); }
     await cdp.value(`Array.from(document.querySelectorAll('.report-plan-steps button')).find(b=>b.textContent.includes('VPS 与覆盖')).click()`);
     await cdp.value(`Array.from(document.querySelectorAll('.report-plan-panel button')).find(b=>b.textContent.includes('预览每台')).click()`);
@@ -1810,12 +1831,15 @@ try {
   await waitUntil(cdp, `document.querySelector('.studio-bindings')?.textContent.includes('探测器自动绑定 · 北京电信v4')`, 4000);
   activeFixture = { backend: BACKEND_PROFILES.official.id, nodes: 3, ui: true, network: true, reports: true, run: 'measurement-maintenance' };
   await cdp.call("Page.navigate", { url: `http://127.0.0.1:${address.port}/?view=theme-manage&section=network&panel=agents&nodes=node-0` });
-  await waitUntil(cdp, `document.querySelector('.measurement-auto-update input')?.disabled === false`, 4000);
-  await cdp.value(`document.querySelector('.measurement-auto-update input').click()`);
-  await waitUntil(cdp,`document.querySelector('.measurement-auto-update input').checked`,2000);
-  failGate(pointFixture.updatePolicies['node:node-0']?.enabled===true,'automatic update preference did not persist');
-  await cdp.value(`document.querySelector('.measurement-auto-update input').click()`);
-  await waitUntil(cdp,`!document.querySelector('.measurement-auto-update input').checked`,2000);
+  const updateToggle = '.measurement-auto-update input:enabled';
+  await waitUntil(cdp, `!!document.querySelector('${updateToggle}:not(:checked)')`, 4000);
+  for (const enabled of [true, false]) {
+    await cdp.value(`document.querySelector('${updateToggle}').click()`);
+    // The checkbox reflects the new policy before both catalog refreshes finish.
+    await waitUntil(cdp, `document.querySelector('${updateToggle}')?.checked === ${enabled}`, 2000);
+    failGate(pointFixture.updatePolicies['node:node-0']?.enabled === enabled,
+      `automatic update preference did not persist (${enabled})`);
+  }
   await waitUntil(cdp,`document.querySelector('.measurement-credentials button')?.disabled===false`,2000);
   const mutationsBeforeReset=requestCounts.get('measurement-maintenance')?.['credential-mutation']||0;
   await cdp.value(`Array.from(document.querySelectorAll('.measurement-credentials button')).find(b=>b.textContent==='重置 VPS 凭证').click()`);

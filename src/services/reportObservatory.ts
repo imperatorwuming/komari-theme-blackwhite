@@ -1,3 +1,4 @@
+import { stanceSchema } from "./stance";
 import { z } from "zod";
 import { dbIpScoreSchema, diagnosticModules, ipLocationSchema, ipProvidersSchema, mediaEvidenceSchema, mediaServicesSchema, riskScoresSchema, type DiagnosticSection } from "./homeDiagnostics";
 
@@ -213,6 +214,7 @@ const measurementDataSchema = z
     method: z.string().optional(),
     diagnostic: z.string().default(""),
     rawOutput: z.string().optional(),
+    stance: stanceSchema.optional().catch(undefined),
     providers: ipProvidersSchema.optional().catch(undefined),
     riskScores: riskScoresSchema.optional().catch(undefined),
     ipMode: z.enum(["full", "lite"]).optional(),
@@ -365,6 +367,7 @@ const catalogSchema = capabilitiesSchema.extend({
       module: moduleName,
       endpoints: z.array(z.string()),
       timing: timingSchema,
+      ruleIntervals: z.array(z.number().int().positive()).min(1).optional(),
       publicSources: z.boolean().optional(),
       traffic: z.boolean().optional(),
     }),

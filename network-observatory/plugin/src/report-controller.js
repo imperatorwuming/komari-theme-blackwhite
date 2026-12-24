@@ -7,6 +7,7 @@ const { roundStore, MODULES } = require("./round-store.js");
 const { VERSION, PRESETS } = require("./report-catalog.js");
 const B = require("./bgp.js");
 const { originQuery } = require("./route-enrichment.js");
+const { publicStance } = require("./stance.js");
 const { DIAGNOSTICS, SECTIONS, homeDiagnosticsStore } = require("./home-diagnostics.js");
 const { routeFacts, restoreRouteFacts } = require("./route-evidence.js");
 const defaults = require("./default-plans.js");
@@ -77,7 +78,7 @@ function registerReportController(ctx, native) {
       "full-mtr",
       "bgp-rpki",
       "speed-intervals",
-      "http-speed", "tcp-quality", "public-speed", "tcpquality-full", "nodequality-full", ...DIAGNOSTICS, "home-diagnostics", "home-diagnostic-display", "home-ip-capability", "home-ip-capability-default", "suite-history", "browser-check",
+      "http-speed", "tcp-quality", "public-speed", "tcpquality-full", "nodequality-full", ...DIAGNOSTICS, "home-diagnostics", "home-diagnostic-display", "home-ip-capability", "home-ip-capability-default", "suite-history", "browser-check", "stance-ip",
     ],
     modules: MODULES,
     maxTargetsPerRound: 250,
@@ -415,6 +416,10 @@ function registerReportController(ctx, native) {
       return existing.id;
     }
     const plan = R.planSlots(s, suite, mod, nodeUuid, roundId);
+    if (DIAGNOSTICS.includes(mod.module)) {
+      // Scheduled modules have different batch IDs even for one planned instant.
+      for (const job of plan.jobs) job.stanceBatch = scheduled ? "time-" + plannedAt : batchId;
+    }
     if (competing) {
       // Record the scheduled occurrence rather than silently losing it or
       // running a second intrusive benchmark concurrently on the same VPS.
@@ -726,7 +731,7 @@ function registerReportController(ctx, native) {
     for (const section of DIAGNOSTICS)
       diagnosticNodes[section] = [...new Set([...(diagnosticNodes[section] || []), ...enrolled])];
     ctx.respond(res, 200, { ...homePayload(s, ids, true), quickCheck: true, quickFamilies: cardFamilies(s, "routes"),
-      diagnostics: homeDiagnostics.summary(diagnosticNodes, s.workers, new Set(ids), s.homeDiagnosticDisplay) });
+      diagnostics: homeDiagnostics.summary(diagnosticNodes, s.workers, new Set(ids), s.homeDiagnosticDisplay, true) });
   });
   route("POST", "/home-routes/rebuild", (_req, res, s) => {
     rebuildHomeRoutes(s.inventory.map(n => n.uuid), true);
@@ -1184,10 +1189,18 @@ function registerReportController(ctx, native) {
           ctx.respond(res, 404, { error: "分享已到期或撤销" });
           return;
         }
-        const round = store.get(entry.nodeUuid, entry.roundId);
+        let round = store.get(entry.nodeUuid, entry.roundId);
         if (!round || round.detailAvailable === false) {
           ctx.respond(res, 404, { error: "报告明细已过期" });
           return;
+        }
+        if (DIAGNOSTICS.includes(round.module)) {
+          // A shared report includes both raw measurements and retained summaries.
+          const redact = data => data?.stance ? { ...data, stance: publicStance(data.stance) } : data;
+          round = { ...round,
+            measurements: round.measurements.map(m => ({ ...m, data: redact(m.data) })),
+            slots: round.slots.map(slot => ({ ...slot, metrics: redact(slot.metrics) })),
+          };
         }
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("Referrer-Policy", "no-referrer");

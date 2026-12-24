@@ -324,7 +324,9 @@ export function ReportPlanPanel({
               </div>}
               {mod.module === "routes" && <p className="report-caption">目标名称表示目的网络，不强制选路。默认京沪广三网 9 点；增加 CN2/9929/CMIN2 可比较不同目的网络。公共去程仅按实际国家与 ASN 匹配，不承诺京沪广对称覆盖。</p>}
               {isDiagnostic(mod.module) ? (
-                <p className="report-caption">由当前 VPS 探测器执行。需要新版探测器及 bash、curl、jq、Python 3、bc、dig。首页卡片显示范围可单独设置。</p>
+                <p className="report-caption">由 VPS 探测器 2.2.1 及以上版本运行 Stance。相同方案在同一轮按地址族共用结果。
+                  {mod.module === "ip-quality" ? "包含 25 端口投递连通性和邮件信誉检测。" : "包含全球、AI 和地区服务。解锁仅表示匿名检测通过。"}
+                  可在「主页IP能力」设置展示范围。</p>
               ) : ["tcpquality-full", "nodequality-full"].includes(mod.module) ? null : mod.module === "bgp" ? (
                 <p className="report-caption">
                   使用此 VPS 登记的公网 IPv4/IPv6 自动查询实际宣告前缀。公开 BGP
@@ -535,17 +537,21 @@ export function ReportPlanPanel({
       )}
       {step === 2 && (
         <>
-          {current.modules.map((mod) => (
+          {current.modules.map((mod) => {
+            const preset = catalog.presets.find(p => p.id === mod.preset);
+            // Older plugins support rule sets on full, diagnostic and speed modules.
+            const supportsRules = preset?.ruleIntervals || ["tcpquality-full", "nodequality-full"].includes(mod.module) || isDiagnostic(mod.module) || mod.module.endsWith("speed");
+            return (
             <section className="report-plan-module" key={mod.module}>
               <NetworkSectionHeading
                 icon={Timer}
-                title={
-                  catalog.presets.find((p) => p.id === mod.preset)?.name ||
-                  mod.module
-                }
-                description="各模块独立调度；测速不会随延迟测试的频率触发。"
+                title={preset?.name || mod.module}
+                description={preset?.id === "china-public"
+                  ? "每次全速测速均会消耗流量。多条规则会累计执行，建议在保存前预览每日用量。"
+                  : "各模块独立调度，测速不会随延迟测试的频率触发。"}
               />
-              {["tcpquality-full", "nodequality-full"].includes(mod.module) || isDiagnostic(mod.module) || mod.module.endsWith("speed") ? <FullScheduleEditor key={mod.module} timing={mod.timing} timezones={catalog.timezones} minimumInterval={mod.module.endsWith("speed") ? 1440 : undefined} onChange={timing => moduleChange(mod.module, { timing })} /> : <>
+              {supportsRules ? <FullScheduleEditor key={mod.preset} timing={mod.timing} timezones={catalog.timezones}
+                intervals={preset?.ruleIntervals ?? (mod.module.endsWith("speed") ? [1440] : undefined)} onChange={timing => moduleChange(mod.module, { timing })} /> : <>
               <label>
                 执行方式
                 <select
@@ -561,7 +567,7 @@ export function ReportPlanPanel({
                             }
                           : {
                               type: "interval",
-                              minutes: ["tcpquality-full", "nodequality-full"].includes(mod.module) ? 1440 : mod.module.endsWith("speed")
+                              minutes: mod.module.endsWith("speed")
                                 ? 1440
                                 : mod.module === "routes" ||
                                     mod.module === "bgp"
@@ -589,7 +595,7 @@ export function ReportPlanPanel({
                       })
                     }
                   >
-                    {(["tcpquality-full", "nodequality-full"].includes(mod.module) ? [60, 120, 180, 240, 360, 480, 720, 1440] : mod.module.endsWith("speed")
+                    {(mod.module.endsWith("speed")
                       ? [1440]
                       : mod.module === "bgp"
                         ? [60, 360, 720, 1440]
@@ -660,7 +666,8 @@ export function ReportPlanPanel({
               ) : null}
               </>}
             </section>
-          ))}
+            );
+          })}
         </>
       )}
       {step === 3 && (

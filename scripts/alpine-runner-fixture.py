@@ -100,6 +100,24 @@ agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 assert agent.worker_capacity() == 1
 
+if OPENRC:
+    # The installed HQ worker must honor the real container limit before
+    # downloading the script, creating a workspace or starting a benchmark.
+    assert not hasattr(agent.native, "performance")
+    total, available, _ = agent.native.performance_capacity()
+    assert 0 <= available <= total <= 128 and total > 0, (total, available)
+    with tempfile.TemporaryDirectory() as folder, patch.object(agent.native, "download") as download:
+        for mode in ("standard", "deep"):
+            try:
+                agent.native.hardware_quality({"mode": mode, "timeoutMinutes": 30}, folder)
+            except ValueError as error:
+                assert "768 MiB" in str(error), error
+            else:
+                raise AssertionError("HQ must skip a 128 MiB worker")
+        download.assert_not_called()
+        assert not list(Path(folder).iterdir())
+        print("HQ skipped both modes under the installed worker's memory limit:", total, "MiB")
+
 
 def configure(probe="", reuse=False):
     with patch.object(agent.getpass, "getpass", return_value="" if reuse else TOKEN):

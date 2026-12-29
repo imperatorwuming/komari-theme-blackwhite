@@ -43,6 +43,7 @@ import {
 
 const CupertinoInstanceHeading = lazy(() => import("@/components/cupertino/CupertinoInstanceHeading"));
 const DEFAULT_PING_HOURS = 6;
+const PerformanceDetail = lazy(() => import("@/components/performance/PerformanceDetail"));
 const NetworkWorkspace = lazy(() =>
   import("@/components/network/NetworkWorkspace").then((m) => ({
     default: m.NetworkWorkspace,
@@ -64,9 +65,9 @@ export function Instance() {
   const chartType = localChartType;
   const selectView = (view: InstanceView) => {
     startTransition(() => setChartType(view));
-    if (view === "network")
-      navigate(`/instance/${uuid}?focus=network`, { replace: true });
-    else if (focus === "network")
+    if (view === "network" || view === "performance")
+      navigate(`/instance/${uuid}?focus=${view}`, { replace: true });
+    else if (focus === "network" || focus === "performance")
       navigate(`/instance/${uuid}`, { replace: true });
   };
   const [loadHours, setLoadHours] = useState(0);
@@ -107,7 +108,7 @@ export function Instance() {
 
   useEffect(() => {
     if (!focus) return;
-      if (focus === "network") setChartType("network");
+      if (focus === "network" || focus === "performance") setChartType(focus);
       else if (focus === "ping") setChartType("ping");
       else if (["cpu", "ram", "disk"].includes(focus)) setChartType("load");
       else if (focus === "traffic") setChartType("traffic");
@@ -376,7 +377,7 @@ export function Instance() {
           )}
         </form>
       )}
-      {chartType !== "network" && (
+      {chartType !== "network" && chartType !== "performance" && (
         <div className="instance-chart-stage">
           <div
             className="instance-chart-view"
@@ -418,6 +419,11 @@ export function Instance() {
             />
           </div>
         </div>
+      )}
+      {chartType === "performance" && (
+        <Suspense fallback={<p>正在读取性能实测…</p>}>
+          <PerformanceDetail key={uuid+searchParams.toString()} uuid={uuid} initial={searchParams.get("metric")} />
+        </Suspense>
       )}
       {chartType === "network" && (
         <Suspense fallback={<p>正在加载网络检测…</p>}>

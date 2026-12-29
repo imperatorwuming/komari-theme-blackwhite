@@ -23,7 +23,9 @@ const files = [
   ["script.js", resolve(plugin, "script.js")],
   ["src/route-networks.json", resolve(plugin, "src/route-networks.json")],
   ["src/model.js", resolve(plugin, "src/model.js")],
-  ...["stance", "json-state", "native-queue-state", "catalog", "native-model", "native-controller", "globalping", "route-enrichment", "route-evidence", "website-catalog", "round-store", "retention-store", "report-catalog", "report-model", "report-controller", "report-assets", "home-routes", "home-speeds", "report-resources", "report-share", "bgp"].map((name) => [`src/${name}.js`, resolve(plugin, `src/${name}.js`)]),
+  ["src/spare-cores.json", resolve(plugin, "src/spare-cores.json")],
+  ["docs/performance.md", resolve(root, "docs/performance.md")],
+  ...["performance", "hardware", "spare-cores", "stance", "json-state", "native-queue-state", "catalog", "native-model", "native-controller", "globalping", "route-enrichment", "route-evidence", "website-catalog", "round-store", "retention-store", "report-catalog", "report-model", "report-controller", "report-assets", "home-routes", "home-speeds", "report-resources", "report-share", "bgp"].map((name) => [`src/${name}.js`, resolve(plugin, `src/${name}.js`)]),
   ["src/timezones.json", resolve(plugin, "src/timezones.json")],
   ["src/home-diagnostics.js", resolve(plugin, "src/home-diagnostics.js")],
   ["src/default-plans.js", resolve(plugin, "src/default-plans.js")],
@@ -57,7 +59,9 @@ let offset = 0;
 for (const [archivePath, diskPath] of files) {
   const name = Buffer.from(archivePath, "utf8");
   const file = readFileSync(diskPath);
-  const content = archivePath === "README.md"
+  const content = archivePath === "docs/performance.md"
+    ? Buffer.from(file.toString("utf8").replaceAll("](images/", `](${manifest.url}/raw/main/docs/images/`))
+    : archivePath === "README.md"
     ? Buffer.from(file.toString("utf8").replace(/\]\(\.\.\/([^)]+)\)/g, (_, relativePath) => {
         const view = /\.(?:jpg|png|webp)$/.test(relativePath) ? "raw" : "blob";
         return `](${manifest.url}/${view}/main/${relativePath})`;

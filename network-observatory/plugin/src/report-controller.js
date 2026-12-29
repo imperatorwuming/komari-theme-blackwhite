@@ -718,7 +718,7 @@ function registerReportController(ctx, native) {
       backfillPending: admin && uuids.some(uuid => routeHistoryQueue.has(uuid)),
       labelMode: s.homeRouteLabelMode || "preferred", showDetails: s.homeRouteShowDetails === true,
       published: uuids.filter(id => (s.homeRouteNodes || []).includes(id)), display: s.homeRouteDisplay !== false,
-      ipCapabilityExpanded: s.ipCapabilityExpanded !== false };
+      ipCapabilityExpanded: s.ipCapabilityExpanded !== false, performance: native.measurements?.home(s,admin) };
   }
   route("GET", "/home-routes", (_req, res, s) => {
     const ids = s.inventory.map(n => n.uuid);

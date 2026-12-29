@@ -29,7 +29,7 @@ const SHORT_INTERVALS = [5, 15, 30, ...HOURLY_INTERVALS];
 function ruleIntervals(preset) {
   // Keep existing private speed schedules without enabling sub-daily intervals.
   if (["china-single", "international-speed"].includes(preset)) return [1440];
-  if (["tcpquality-full", "nodequality-full", "china-public", ...DIAGNOSTICS].includes(preset)) return HOURLY_INTERVALS;
+  if (["tcpquality-full", "nodequality-full", "hardware-quality", "china-public", ...DIAGNOSTICS].includes(preset)) return HOURLY_INTERVALS;
   if (["international-complete", "china-routes"].includes(preset)) return SHORT_INTERVALS;
 }
 function timing(input, kind, inRules = false) {

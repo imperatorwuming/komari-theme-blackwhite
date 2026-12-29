@@ -1294,3 +1294,150 @@ def measure(job):
     if job["operation"] == "iperf-speed":
         options = {**options, "vpsRole": "client"}
     return benchmark(job["target"], options, job.get("credentials"))
+
+
+# Shared read-only cgroup capacity check for full hardware tests.
+_MIB = 1024 * 1024
+
+
+def _proc_fields(path):
+    try:
+        return {row.split()[0].rstrip(":"): int(row.split()[1])
+                for row in Path(path).read_text().splitlines()
+                if len(row.split()) >= 2 and row.split()[1].isdigit()}
+    except OSError:
+        return {}
+
+
+def performance_capacity():
+    mem = _proc_fields("/proc/meminfo")
+    total, available = mem.get("MemTotal", 0) // 1024, mem.get("MemAvailable", 0) // 1024
+    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    # Reuse the read-only controller discovery used by the full test preflight.
+    # The host-wide MemAvailable figure often hides a container's parent limit.
+    from tcpquality_full import controller_paths, finite_limit
+    for root in controller_paths("memory"):
+        for cap, used in (("memory.max", "memory.current"), ("memory.limit_in_bytes", "memory.usage_in_bytes")):
+            limit = finite_limit(root / cap)
+            if limit is not None:
+                total = min(total, limit // _MIB)
+                usage = finite_limit(root / used)
+                available = min(available, max(0, limit - usage) // _MIB if usage is not None else 0)
+    for root in controller_paths("cpu"):
+        try:
+            if (root / "cpu.max").is_file():
+                quota, period = (root / "cpu.max").read_text().split()
+            else:
+                quota = (root / "cpu.cfs_quota_us").read_text()
+                period = (root / "cpu.cfs_period_us").read_text()
+            if int(quota) > 0:
+                cpus = min(cpus, max(1, int(quota) // int(period)))
+        except (ValueError, OSError, ZeroDivisionError):
+            pass
+    return total, min(total, available), cpus
+
+
+# Keep the fixed operation in the existing runner file so earlier updaters
+# with an explicit file allowlist also install it. No commands from the panel.
+HQ_SCRIPT = ("https://raw.githubusercontent.com/xykt/HardwareQuality/55af322f1f2c0b4f2aac15b7c473748f4a036d80/hardware.sh",
+             "97ce4b010c2e9789d1b42734aaf46907678d2d703f0e1d1a61afbb3c931ec132")
+HQ_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
+HQ_TOOLS = ("bash", "curl", "jq", "bc", "sysbench", "fio", "geekbench5")
+
+
+def hq_report(raw):
+    """Only send fields consumed by the HQ display. Never relay the full archive."""
+    def pick(obj, fields):
+        if not isinstance(obj, dict):
+            return {}
+        return {k: obj[k] for k in fields.split() if isinstance(obj.get(k), (int, float, str, bool))
+                and not (isinstance(obj[k], str) and len(obj[k]) > 256)}
+    def part(*path):
+        value = raw
+        for name in path:
+            value = value.get(name) if isinstance(value, dict) else None
+        return value if isinstance(value, dict) else {}
+    scores = pick(part('Benchmark'), 'total cpu gpu memory disk total_pct cpu_pct gpu_pct memory_pct disk_pct')
+    if not isinstance(scores.get('total'), (int, float)) or scores['total'] <= 0:
+        raise ValueError("HQ 未返回加权成绩，请检查 Geekbench5、sysbench 和 fio 执行权限及内存")
+    devices = part('GPU').get('devices')
+    fio = {op: {key: pick(part('Disk', 'benchmarks', 'fio', op, key), 'bw iops') for key in keys}
+           for op, keys in [('randread', ('4K_q1', '4K_q32')), ('randwrite', ('4K_q1', '4K_q32')),
+                            ('read', ('1M_q1', '1M_q8')), ('write', ('1M_q1', '1M_q8'))]}
+    return {
+        'Head': {'GitHub': 'https://github.com/xykt/HardwareQuality', **pick(part('Head'), 'Version')},
+        'OS': pick(part('OS'), 'name virtualization'),
+        'Benchmark': scores,
+        'CPU': {**pick(part('CPU'), 'model'), 'topology': pick(part('CPU', 'topology'), 'cores threads'),
+                'frequency_mhz': pick(part('CPU', 'frequency_mhz'), 'current'),
+                'cache': pick(part('CPU', 'cache'), 'l3'),
+                'features': pick(part('CPU', 'features'), 'aes avx2 bmi neon sve virtualization ept'),
+                'benchmarks': {'sysbench': pick(part('CPU', 'benchmarks', 'sysbench'), 'single'),
+                               'geekbench5': pick(part('CPU', 'benchmarks', 'geekbench5'), 'url single multi')}},
+        'GPU': {'summary': pick(part('GPU', 'summary'), 'count driver_loaded'),
+                'devices': [pick(devices[0], 'name')] if isinstance(devices, list) and devices else [],
+                'benchmarks': {'geekbench5': pick(part('GPU', 'benchmarks', 'geekbench5'), 'score')}},
+        'Memory': {'summary': pick(part('Memory', 'summary'), 'total'),
+                   'virtualization': pick(part('Memory', 'virtualization'), 'balloon ksm'),
+                   'benchmarks': pick(part('Memory', 'benchmarks'), 'latency_ns read_MBps write_MBps')},
+        'Disk': {'summary': pick(part('Disk', 'summary'), 'total_bytes'), 'benchmarks': {'fio': fio}},
+    }
+
+
+def hardware_quality(options, directory):
+    if not isinstance(options, dict) or set(options) != {'mode', 'timeoutMinutes'}:
+        raise ValueError('无效的 HQ 检测参数')
+    mode, minutes = options['mode'], options['timeoutMinutes']
+    if mode not in ('standard', 'deep') or type(minutes) is not int or minutes not in (30, 60, 90, 120, 150, 180):
+        raise ValueError('无效的 HQ 模式或超时')
+    total, available, cores = performance_capacity()
+    if total < 768 or available < 512:
+        raise ValueError('已跳过 HQ，需要至少 768 MiB 总内存和 512 MiB 可用内存')
+    if hasattr(os, 'getloadavg') and os.getloadavg()[0] > 1.5 * max(cores, os.cpu_count() or 1):
+        raise ValueError('负载过高，已跳过 HQ')
+    if shutil.disk_usage(directory).free < 1536 * _MIB:
+        raise ValueError('HQ 工作目录至少需要 1.5 GiB 可用空间')
+    path = HQ_PATH
+    missing = [t for t in HQ_TOOLS if not shutil.which(t, path=path)]
+    if missing:
+        raise ValueError('请先安装 HQ 依赖：' + '、'.join(missing))
+    with tempfile.TemporaryDirectory(prefix='hq-', dir=directory) as tmp:
+        root = Path(tmp)
+        env = {'HOME': tmp, 'TMPDIR': tmp, 'PATH': path, 'TERM': 'xterm', 'LANG': 'C.UTF-8'}
+        script, output = root / 'hardware.sh', root / 'hardware.json'
+        if cancelled() or not download(HQ_SCRIPT, script, env):
+            raise ValueError('检测已取消' if cancelled() else 'HardwareQuality 下载或 SHA-256 校验失败')
+        # Run upstream unchanged. Its own JSON output is separate from the
+        # console, which stays connected to the runner's service log.
+        argv = ['bash', str(script), '-n', '-d', tmp, '-o', str(output)]
+        if mode == 'deep':
+            argv.append('-V')
+        if shutil.which('nice', path=path):
+            argv = ['nice', '-n', '10'] + argv
+        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, env=env, cwd=tmp, start_new_session=True)
+        deadline = time.monotonic() + minutes * 60
+        while process.poll() is None:
+            if cancelled() or time.monotonic() >= deadline:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                except ProcessLookupError:
+                    pass
+                process.wait()
+                raise ValueError('HQ 已取消' if cancelled() else 'HQ 检测超时')
+            time.sleep(.5)
+        if process.returncode or output.is_symlink() or not output.is_file() or output.stat().st_size > 2 * _MIB:
+            raise ValueError('HQ 未生成有效 JSON，退出码 ' + str(process.returncode))
+        try:
+            raw = json.loads(output.read_text(encoding='utf-8'))
+        except (ValueError, RecursionError) as exc:
+            raise ValueError('HQ 报告不是有效 JSON') from exc
+        report = hq_report(raw)
+        missing = [k for k in ('cpu', 'memory', 'disk') if report['Benchmark'].get(k) is None]
+        return {'kind': 'hardware-quality', 'state': 'partial' if missing else 'ok', 'report': report,
+                'diagnostic': '缺少分项：' + ', '.join(missing) if missing else ''}

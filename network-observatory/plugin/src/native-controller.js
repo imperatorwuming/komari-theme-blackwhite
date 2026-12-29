@@ -57,6 +57,8 @@ function registerNativeController(ctx) {
     if (!value || !Array.isArray(value.jobs))
       throw new Error("原生观测状态损坏；停止写入");
     delete value.policies;
+    // Retire obsolete performance settings and queued work on upgrade.
+    if (value.perf && value.perf.source !== "hardware-quality") delete value.perf;
     value.jobs = value.jobs.filter(job => job.roundId);
     return value;
   });
@@ -105,6 +107,7 @@ function registerNativeController(ctx) {
   }
   function workerJobs(s, w) { return jobIndex(s).byWorker.get(w.key) || []; }
   function workerBusy(s, w) {
+    if (measurements.active(s,w)) return true;
     return workerJobs(s, w).some(j => ["running", "ready", "listening"].includes(j.phase));
   }
   function pendingJobsFor(s, nodeUuid, suiteId, module) {
@@ -127,6 +130,7 @@ function registerNativeController(ctx) {
       }
     });
   }
+  const measurements = require("./performance.js").createPerformance(ctx, {route,save});
   function workerId(req) {
     const match = /\/workers\/(node|probe)\/([0-9a-f-]{36})\//i.exec(
       String(req.url),
@@ -489,7 +493,7 @@ function registerNativeController(ctx) {
                   "traceroute",
                   "mtr",
                   "iperf3",
-                  "openssl", "nping",
+                  "openssl", "nping", "bash", "jq", "bc", "sysbench", "fio", "geekbench5",
                 ].includes(x),
               )
             : [],
@@ -504,7 +508,7 @@ function registerNativeController(ctx) {
                   "full-mtr",
                   "speed-intervals",
                   "http-speed", "public-speed", "tcp-quality", "tcpquality-full", "nodequality-full",
-                  ...(role === "node" ? [...DIAGNOSTICS, "browser-check", "browser-ready", "stance-ip"] : []),
+                  ...(role === "node" ? [...DIAGNOSTICS, "hardware-quality", "browser-check", "browser-ready", "stance-ip"] : []),
                 ].includes(f),
               )
             : [],
@@ -528,7 +532,7 @@ function registerNativeController(ctx) {
         save(s, true);
         respond(res, 200, {
           ok: true,
-          activeJobIds: workerJobs(s, w)
+          activeJobIds: [measurements.active(s,w)?.id, ...workerJobs(s, w)
             .filter(
               (j) =>
                 (j.executor === w.key && j.phase === "running") ||
@@ -536,7 +540,7 @@ function registerNativeController(ctx) {
                   w.key === "node:" + j.nodeUuid &&
                   ["listening", "ready", "running"].includes(j.phase)),
             )
-            .map((j) => j.id),
+            .map((j) => j.id)].filter(Boolean),
         });
       },
     );
@@ -546,6 +550,7 @@ function registerNativeController(ctx) {
       if (s.maintenance?.[w.key]?.until > Date.now()) {
         respond(res, 200, { task: null, listeners: [] }); return;
       }
+      if (measurements.active(s,w)) return respond(res,200,{task:null,listeners:[]});
       const occupied = occupiedJobs(s);
       let task = null, changed = false;
       for (const j of workerJobs(s, w)) {
@@ -710,6 +715,7 @@ function registerNativeController(ctx) {
         }
       }
       if (changed) save(s, false, true);
+      if (!task && !workerBusy(s,w)) task=measurements.claim(s,w);
       respond(res, 200, {
         task,
         listeners: workerJobs(s, w)
@@ -731,6 +737,7 @@ function registerNativeController(ctx) {
         if (!w) return;
         const b = prepared || readBody(req),
           j = jobIndex(s).byId.get(b.id);
+        if (!j && b.data?.kind === "hardware-quality") return measurements.complete(s,w,b,res);
         if (!j) {
           if (["tcpquality-full", "nodequality-full"].includes(b.data?.kind)) {
             M.validateResult(b.data, b.data.kind);
@@ -874,6 +881,7 @@ function registerNativeController(ctx) {
             uuid: n.uuid,
             name: n.name || n.uuid,
             group: n.group || "",
+            cpuModel: String(n.cpu_name || "").slice(0,200),
             publicVisible: n.hidden === false || n.hidden === 0 || n.hidden === "false",
             ip: n.ipv4 || n.ip_v4 || "",
             ipv6: n.ipv6 || n.ip_v6 || "",
@@ -885,7 +893,7 @@ function registerNativeController(ctx) {
         const s = read(), now = Date.now();
         let changed = false;
         if (inventory) {
-          const keys = ["uuid", "name", "group", "publicVisible", "ip", "ipv6"];
+          const keys = ["uuid", "name", "group", "cpuModel", "publicVisible", "ip", "ipv6"];
           if (s.inventory.length !== inventory.length || inventory.some((row, i) => keys.some(key => row[key] !== s.inventory[i]?.[key]))) {
             s.inventory = inventory;
             changed = true;
@@ -1021,7 +1029,7 @@ function registerNativeController(ctx) {
   }
   roundController = require("./report-controller.js").registerReportController(
     ctx,
-    { read, lock, save, finish, finishMany, pendingJobsFor, isRoundActive, touchJob, coverage, online, tick, catalogTick },
+    { measurements, read, lock, save, finish, finishMany, pendingJobsFor, isRoundActive, touchJob, coverage, online, tick, catalogTick },
   );
   route("GET", "/workers/node/:id/default-plans", false, (req, res, s) => {
     const worker = auth(req, res, s);
@@ -1035,6 +1043,6 @@ function registerNativeController(ctx) {
     respond(res, 200, roundController.defaultSetup(s, worker.id, selection));
   });
   void tick();
-  return { tick, read, lock, roundController };
+  return { tick, read, lock, roundController, measurements };
 }
 module.exports = { registerNativeController, BASE };

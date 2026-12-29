@@ -70,5 +70,6 @@ function load() {
   );
   server.cron("* * * * *", () => {
     void worker.tick();
+    worker.measurements.refresh(worker.read());
   });
 }

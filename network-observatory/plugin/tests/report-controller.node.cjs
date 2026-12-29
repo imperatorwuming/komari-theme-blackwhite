@@ -16,6 +16,7 @@ async function fixture(existingRoot, clients = [A], reportAssetOptions, publicCl
       fs.mkdtempSync(path.join(os.tmpdir(), "blackwhite-report-api-")),
     routes = new Map();
   const c = registerNativeController({
+    referenceFetch:async()=>({ok:false,status:503}),
     reportAssetOptions,
     server: {
       route: (m, p, f) => routes.set(m + " " + p, f),
@@ -1587,5 +1588,127 @@ test("Stance reports keep full admin details, redact public projections and bind
     assert.equal(guest["media-unlock"]["4"].stance.browser, undefined);
     assert.equal(guest["ip-quality"]["4"].stance.scores.IPForAI, 0);
     assert.doesNotMatch(JSON.stringify(guest), /organization|prefixHistory|coordinates|maskedIp|United States|Example|city/);
+  } finally { f.close(); }
+});
+
+const hqPlan = () => ({name:"HQ",mode:"standard",clients:[A],groups:[],enabled:true,scheduled:true,
+  timeoutMinutes:120,timing:{type:"rules",rules:[{type:"every-days",days:30,time:"04:00",timezone:"Asia/Shanghai",startDate:"2026-01-01"}]}});
+const hp=v2+"/performance", workerHQ=v2+"/workers/node/"+A;
+const signalHQ=(f,features=["hardware-quality"])=>f.invoke("POST",workerHQ+"/heartbeat",{version:"2.3.0",features},false,true);
+const saveHQ=(f,config,revision=0)=>f.invoke("PUT",hp+"/settings",{revision,config:{plans:[hqPlan()],enabled:true,display:true,...config}});
+const pollHQ=async f=>(await f.invoke("GET",workerHQ+"/poll",{},false,true)).body.task;
+const runHQ=(f,plan,nodes=[A])=>f.invoke("POST",hp+"/run",{planId:plan.id,nodes,revision:1});
+
+test("HQ dispatch is independent, persisted, owner bound, replay-safe and public only by explicit choice",async()=>{
+  const f=await fixture(undefined,[A,B],undefined,[A]);
+  try{
+    await signalHQ(f);
+    assert.equal(await pollHQ(f),null);
+    const saved=await saveHQ(f,{plans:[{...hqPlan(),clients:[A,B]}]});
+    assert.equal(saved.status,200,JSON.stringify(saved.body));
+    assert.ok(saved.body.nodes.find(n=>n.uuid===A).missing.includes("geekbench5"));
+    const plan=saved.body.config.plans[0];
+    assert.equal((await runHQ(f,plan)).body.queued,1);
+    assert.equal((await runHQ(f,plan)).body.queued,0);
+    const task=await pollHQ(f);
+    assert.equal(task.operation,"hardware-quality");
+    assert.deepEqual(task.options,{mode:"standard",timeoutMinutes:120});
+    assert.equal(await pollHQ(f),null);
+    const raw={Head:{IP:"sensitive",Version:"v2026-12-12"},CPU:{model:"sensitive",benchmarks:{geekbench5:{single:531,multi:516}}},
+      Benchmark:{total:16557,cpu:7416,gpu:null,disk:1237,memory:7904,total_pct:1.1,cpu_pct:0,disk_pct:102},
+      Disk:{benchmarks:{fio:{randread:{"4K_q1":{iops:168,bw:673}}}}},Memory:{benchmarks:{latency_ns:228}}};
+    const body={id:task.id,data:{kind:"hardware-quality",state:"partial",report:raw}};
+    const result=b=>f.invoke("POST",workerHQ+"/result",b,false,true);
+    assert.equal((await result({...body,id:crypto.randomUUID()})).status,409);
+    assert.equal((await result(body)).status,200);
+    assert.equal((await result(body)).body.replay,true);
+    const h=(await f.invoke("GET",hp)).body.nodes[A].hq;
+    assert.deepEqual([h.scores.total,h.pct.total,h.pct.cpu,h.pct.disk,h.scores.gpu,h.single,h.iops,h.latency],[16557,1.1,0,undefined,undefined,531,168,228]);
+    assert.equal(JSON.stringify(h).includes('sensitive'),false);
+    const guest=v2+"/public/performance";
+    assert.deepEqual((await f.invoke("GET",guest,{},false)).body.nodes,{});
+    await saveHQ(f,{...saved.body.config,publish:true},1);
+    const reopened=await fixture(f.root,[A,B],undefined,[A]);
+    const history=(await reopened.invoke("GET",guest+"/"+A+"/history",{},false)).body;
+    assert.equal(history.source,"hardware-quality");
+    assert.equal(history.hq.length,1);
+    assert.equal(history.hq[0].io[0][0],673);
+    assert.equal(JSON.stringify(history).includes("sensitive"),false);
+    assert.equal((await reopened.invoke("GET",hp+"/"+A+"/history")).body.hq[0].model,"sensitive");
+    assert.equal((await reopened.invoke("GET",guest+"/"+B+"/history",{},false)).status,404);
+  } finally{f.close();}
+});
+
+test("HQ does not inherit legacy local schedules or dispatch to an old worker",async()=>{
+  const f=await fixture();
+  try{
+    await signalHQ(f,["performance-v3"]);
+    const file=path.join(f.root,"native-state.json");
+    const s=f.c.read();
+    s.perf={config:{enabled:true,modules:["cpu"],publish:true,nodes:[A]},tasks:{[A]:{due:1,manual:Date.now()+12345}}};
+    writeNativeState(file,s);
+    const restarted=await fixture(f.root);
+    assert.equal(restarted.c.read().perf,undefined);
+    assert.equal(await pollHQ(restarted),null);
+    assert.equal(await pollHQ(f),null);
+    const settings=(await f.invoke("GET",hp+"/settings")).body;
+    assert.deepEqual(settings.config.plans,[]);
+    assert.equal(settings.config.enabled,false);
+    assert.equal((await f.invoke("PUT",hp+"/settings",{revision:0,config:{modules:["cpu"]}})).status,400);
+    const saved=await saveHQ(f,{});
+    assert.equal((await runHQ(f,saved.body.config.plans[0])).body.queued,0);
+    assert.equal(await pollHQ(f),null);
+    assert.equal((await f.invoke("GET",hp+"/settings",{},false)).status,403);
+  } finally{f.close();}
+});
+
+test("HQ schedule coalesces triggers, rejects unselected workers and refuses invalid settings",async()=>{
+  const f=await fixture();
+  try{
+    await signalHQ(f);
+    for(const bad of [{mode:"fast"},{timeoutMinutes:0},{clients:[B]},{timing:{type:"rules",rules:[]}}])
+      assert.equal((await saveHQ(f,{plans:[{...hqPlan(),...bad}]})).status,400);
+    const saved=await saveHQ(f,{plans:[hqPlan(),hqPlan()]});
+    const [a,b]=saved.body.config.plans;
+    assert.equal((await runHQ(f,a,[B])).status,400);
+    const t=f.c.read().perf.tasks[A];
+    assert.equal(t.due[a.id],t.due[b.id]);
+    const original=Date.now;
+    let task;
+    try {
+      const now=t.due[a.id]+100; Date.now=()=>now;
+      await signalHQ(f);
+      task=await pollHQ(f);
+      assert.ok(Object.values(f.c.read().perf.tasks[A].due).every(x=>x>Date.now()));
+    } finally {Date.now=original;}
+    assert.equal(task.operation,"hardware-quality");
+    assert.ok(Object.values(t.due).every(x=>x>Date.now()));
+    const body={id:task.id,data:{kind:"hardware-quality",state:"failed",diagnostic:"内存不足"}};
+    assert.equal((await f.invoke("POST",workerHQ+"/result",body,false,true)).status,200);
+    assert.equal((await f.invoke("GET",hp+"/settings")).body.nodes[0].last.diagnostic,"内存不足");
+    assert.equal((await f.invoke("GET",hp)).body.nodes[A].hq,undefined);
+    assert.equal(await pollHQ(f),null);
+  } finally{f.close();}
+});
+
+test("HQ preserves queued work on display edits and cancels on disable even after a VPS is removed",async()=>{
+  const f=await fixture(undefined,[A,B]);
+  try {
+    await signalHQ(f);
+    const saved=await saveHQ(f,{plans:[{...hqPlan(),clients:[A,B]}]});
+    const plan=saved.body.config.plans[0];
+    assert.equal((await runHQ(f,plan)).body.queued,1);
+    const next=saved.body.nodes.find(n=>n.uuid===A).nextAt;
+    const edited=await saveHQ(f,{...saved.body.config,display:false},1);
+    const node=edited.body.nodes.find(n=>n.uuid===A);
+    assert.equal(node.phase,"queued");
+    assert.equal(node.nextAt,next);
+    const task=await pollHQ(f);
+    assert.ok((await signalHQ(f)).body.activeJobIds.includes(task.id));
+    const reopened=await fixture(f.root,[A]);
+    const disabled=await saveHQ(reopened,{...edited.body.config,enabled:false},2);
+    assert.equal(disabled.status,200);
+    assert.equal((await signalHQ(reopened)).body.activeJobIds.includes(task.id),false);
+    assert.equal(await pollHQ(reopened),null);
   } finally { f.close(); }
 });

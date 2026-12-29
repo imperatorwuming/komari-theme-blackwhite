@@ -2,7 +2,7 @@
 
 **安装主题 → 安装插件 → 安装探测器**。完成三步后，所选检测会按计划自动运行。你可以在首页卡片或「节点详情 → 网络检测」查看结果。
 
-本指南适用于 **komari-theme-blackwhite 2.2.1、Blackwhite 网络观测插件 2.2.1 和 Blackwhite 探测器 2.2.1**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
+本指南适用于 **komari-theme-blackwhite 2.3.0、Blackwhite 网络观测插件 2.3.0 和 Blackwhite 探测器 2.3.0**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
 
 | 部署位置 | 组件与职责 |
 | --- | --- |
@@ -14,19 +14,23 @@
 
 ## 1. 安装面板插件
 
-1. 在 [Release v2.2.1](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.2.1.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.2.1.zip.sha256` 核验。
+1. 在 [Release v2.3.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.3.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.3.0.zip.sha256` 核验。
 2. 登录 Komari 管理后台，进入 **插件 → 插件管理**，上传完整 ZIP。安装后打开插件的启用开关，检查权限内容并授权。
-3. 插件声明 Node 兼容运行环境、自定义 API 路由及系统 RPC 权限。系统 RPC 用于读取节点清单和维护 Komari 原生延迟检测任务。启用后确认插件状态为运行中，再回到主题的 **Blackwhite 工作室 → 网络观测**。
+3. 插件声明 Node 兼容运行环境、自定义 API 路由及系统 RPC 权限。系统 RPC 用于读取节点清单和维护 Komari 原生延迟检测任务。启用后确认插件状态为运行中，再回到主题的 **Blackwhite 工作室 → 探测器管理**。
 4. 正式面板应使用探测器能够访问且证书有效的 **HTTPS** 地址。若使用反向代理，将面板页面和 `/api/blackwhite-network-observatory/` 一并转发到 Komari。确保 VPS 能访问该面板、GitHub 发布页与所选检测目标。
 
 ![Komari 后台插件管理与 Blackwhite 网络观测](../docs/images/install-plugin.jpg)
 
 ## 2. 在 VPS 安装探测器
 
-1. 打开 **网络观测 → 探测器与测量点**。在「VPS 探测器」选择与当前 VPS 对应的节点。新节点显示「未接入」。选择安装模式（自动、轻量或完整），再点「生成 VPS 接入凭证」。
+网络观测和[性能观测](../docs/performance.md)共用一套探测器和节点凭证。在「探测器管理」可按节点、分组、版本、工具或状态筛选，点击名称进入维护。已接入的节点可多选后统一开启或关闭自动更新。旧版探测器链接也会进入对应的管理页。
+
+安装向导只为网络观测添加默认检测方案。独立硬件跑分需要手动启用并新建 HQ 方案。请先阅读[上传说明和资源要求](../docs/performance.md#资源权限与数据流向)。
+
+1. 打开 **主题管理 → 探测器管理**。在「VPS 探测器」选择与当前 VPS 对应的节点。新节点显示「未接入」。选择安装模式（自动、轻量或完整），再点「生成 VPS 接入凭证」。
 2. 复制安装命令。SSH 登录该 VPS，在普通用户的 shell 粘贴并执行；命令使用 `sudo`，需要管理员权限。若在 Alpine 以 root 登录，将命令中的 `sudo` 去掉。脚本会从发布页下载包并核验 SHA-256。
 3. 按提示输入节点专属探测器密钥。终端不回显密钥。**请保存密钥，避免将它写入命令、日志或截图。** 此处使用工作室生成的凭证。随后按[安装向导](#3-安装时选择默认检测)选择省级测点、每周测速和首轮执行。
-4. 看到「接入成功」后，回到探测器面板确认版本 `2.2.1` 和「在线」。需要排查本机服务时，可运行以下命令。
+4. 看到「接入成功」后，回到探测器面板确认版本 `2.3.0` 和「在线」。需要排查本机服务时，可运行以下命令。
 
 ```sh
 # Debian / Ubuntu / 其他 systemd 系统
@@ -38,7 +42,7 @@ rc-service blackwhite-network-observatory status
 rc-status default
 ```
 
-![VPS 探测器面板，安装命令与版本状态](../docs/images/probe.jpg)
+![探测器管理中的接入状态和节点列表](../docs/images/probe.jpg)
 
 ![本地 Alpine Linux 安装验收，包含 OpenRC 服务与凭证保留验证](../docs/images/runner.jpg)
 
@@ -64,11 +68,11 @@ sudo sh Blackwhite-Network-Observatory-install.sh \
 
 工作室生成的 **VPS** 命令含 `--enable-tcpquality-full`，该参数同时启用 TcpQuality、NodeQuality 共用的本机特权执行器。只做轻量检测时可删去该参数。自动更新默认关闭，可在探测器界面单独允许。密钥泄露或丢失时走「凭证管理 → 重置」，随后在同一 VPS 写入新密钥。重置会立即使旧密钥失效。
 
-![探测器的升级、版本与自动更新选项](../docs/images/probe.jpg)
+![筛选已接入的探测器，批量调整自动更新偏好](../docs/images/probe.jpg)
 
 ### 卸载探测器
 
-打开「探测器与测量点 → VPS 探测器 → 卸载探测器」，复制命令到对应 VPS 的 SSH 终端，输入 `y` 确认。此操作会停止并移除该 VPS 上的 Blackwhite 服务、本地凭证和缓存，包括同机安装的大陆测量点。Komari Agent、面板中的检测方案和历史记录会保留。心跳超时后，面板会显示离线。退出某台 VPS 的定时方案或停止 Komari 原生 TCPing 时，可在面板取消绑定。
+打开「探测器管理 → VPS 探测器 → 卸载探测器」，复制命令到对应 VPS 的 SSH 终端，输入 `y` 确认。此操作会停止并移除该 VPS 上的 Blackwhite 服务、本地凭证和缓存，包括同机安装的大陆测量点。Komari Agent、面板中的检测方案和历史记录会保留。心跳超时后，面板会显示离线。退出某台 VPS 的定时方案或停止 Komari 原生 TCPing 时，可在面板取消绑定。
 
 无交互环境可使用 `--uninstall --yes`。以 root 登录时，省略命令中的 `sudo`。
 
@@ -149,7 +153,7 @@ sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configur
 
 ## 5. 选配大陆测量点和自建端点
 
-- **大陆测量点**。在「探测器与测量点」登记名称、所在城市和运营商，再生成独立凭证。把生成的含 `--probe-id` 的命令拿到该网络内的 Linux 设备运行，按提示输入测量点密钥。它需要出站 HTTPS，可以在 NAT 后主动领取任务。在线后在方案里显式选择该测量点。
+- **大陆测量点**。在「网络观测 → 大陆测量点与公网地址」登记名称、所在城市和运营商，再生成独立凭证。把生成的含 `--probe-id` 的命令拿到该网络内的 Linux 设备运行，按提示输入测量点密钥。它需要出站 HTTPS，可以在 NAT 后主动领取任务。在线后在方案里显式选择该测量点。
 - **自建目标**。打开「目标端点」，填写名称、用途、授权说明、协议、地址与端口；保存后回到方案选择它。HTTP 测速需要相应下载／上传端点，自建 iperf3 要启动自己的服务并让测试双方能访问其端口。对公网产生流量前设置时长、载荷上限和访问范围。
 - 普通 VPS 安装只需出站连接。主动接收测试（例如大陆测量点向 VPS 跑受控吞吐）才需要允许相应测试端口。依据界面提供的认证要求操作，并把防火墙来源限制为测量方。公共测速没有自建入站端口要求。
 
@@ -167,7 +171,7 @@ sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configur
 
 ### 查看 IP 质量和解锁结果
 
-1. 使用旧版本时，先升级网络观测插件，再更新主题和 VPS 探测器到 **2.2.1**。在「探测器与测量点」打开「查看工具与检测能力」，等心跳显示「Stance IP 质量与解锁」。原有方案、定时规则和历史报告可以继续使用。
+1. 使用旧版本时，先升级网络观测插件，再更新主题和 VPS 探测器到 **2.3.0**。在「探测器管理」打开「查看工具与检测能力」，等心跳显示「Stance IP 质量与解锁」。原有方案、定时规则和历史报告可以继续使用。
 2. 在「检测方案」打开已有的「IP质量检测」和「流媒体和AI解锁检测」，点击「立即检测」或等待下次定时执行。新装探测器且在向导中选择了首轮检测的用户可以直接查看结果。
 3. 在首页展开「IP能力」，选择 IPv4 或 IPv6。需要核对某次检测时，打开「节点详情 → 网络检测」，选择对应轮次。未取得的字段会显示为空或未知。旧轮次仍按当时的检测方式显示。
 
@@ -185,7 +189,7 @@ sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configur
 
 ### 按 VPS 开启浏览器深度检测
 
-浏览器复核默认关闭。在需要复核的 VPS 上预装 Chromium 或 Google Chrome，确保探测器可用普通用户身份启动带沙箱的浏览器。在 **主题管理 → 网络观测 → 浏览器深度检测** 搜索并勾选 VPS，点击「保存浏览器检测设置」。从下一次领取解锁任务开始生效。
+浏览器复核默认关闭。在需要复核的 VPS 上预装 Chromium 或 Google Chrome，确保探测器可用普通用户身份启动带沙箱的浏览器。在 **主题管理 → 网络观测 → 高级设置 → 浏览器深度检测** 搜索并勾选 VPS，点击「保存浏览器检测设置」。从下一次领取解锁任务开始生效。
 
 当 Claude 或 Meta AI 返回失败、未知或需验证时，探测器会用临时浏览器观察公开页面，无需登录或发送对话。每台探测器同时最多运行一个浏览器，页面观察限时 17 秒。未发现浏览器、可用内存低于 384 MiB 或对应地址族不可用时，报告会记录原因。复核结果单列在管理员可见的判定依据中，保留 Stance 原判。
 

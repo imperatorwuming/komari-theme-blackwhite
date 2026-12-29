@@ -1,0 +1,143 @@
+.perf-card {
+  margin-top: var(--crystal-gap);
+  padding: max(6px, 1.6cqi);
+  color: var(--crystal-ink);
+  font-size: var(--crystal-label);
+  font-variant-numeric: tabular-nums;
+}
+.perf-card :is(header, footer),
+.perf-tiles b,
+.perf-card footer a {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.perf-card :is(header, footer) {
+  justify-content: space-between;
+}
+.perf-card header > strong {
+  font-size: 1.22em;
+}
+.perf-card header > span,
+.perf-card footer a {
+  color: var(--crystal-blue);
+}
+.perf-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: max(3px, 0.9cqi);
+  margin-block: var(--crystal-gap);
+}
+.perf-card svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.perf-tiles a {
+  display: grid;
+  text-align: center;
+  gap: 0.28em;
+  background: var(--crystal-cell);
+  box-shadow: var(--crystal-cell-shadow);
+  border: 1px solid var(--border);
+  border-radius: var(--crystal-radius);
+  padding: 0.55em 0;
+  white-space: nowrap;
+}
+.perf-tiles b {
+  justify-content: center;
+  color: var(--hue);
+}
+.perf-tiles strong {
+  font-size: var(--crystal-number);
+  line-height: 1.2;
+}
+.perf-tiles small {
+  font-size: 0.87em;
+}
+.perf-card footer span,
+.perf-tiles small {
+  opacity: 0.8;
+}
+.perf-tiles span {
+  background: color-mix(in srgb, var(--hue) 10%, transparent);
+  color: var(--hue);
+  font-weight: 650;
+  justify-self: center;
+  border-radius: 1em;
+  padding: 0.14em 0.55em;
+}
+.perf-tiles a:hover {
+  border-color: var(--hue);
+}
+[data-perf="cpu"] {
+  --hue: var(--crystal-blue, #176bd7);
+}
+[data-perf="ram"] {
+  --hue: #8440c5;
+}
+[data-perf="disk"] {
+  --hue: #a95200;
+}
+[data-perf="gpu"] {
+  --hue: #00776a;
+}
+[data-appearance="dark"] [data-perf="ram"] {
+  --hue: #d2aaff;
+}
+[data-appearance="dark"] [data-perf="disk"] {
+  --hue: #ffc563;
+}
+[data-appearance="dark"] [data-perf="gpu"] {
+  --hue: #55e4be;
+}
+.perf-tiles a {
+  min-width: 0;
+}
+.perf-tiles :is(strong, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hq-card header a,
+.hq-card footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  white-space: nowrap;
+}
+.hq-card header a b {
+  font-size: 1.5em;
+}
+.hq-card header small {
+  color: var(--crystal-blue);
+  background: color-mix(in srgb, var(--crystal-blue) 10%, transparent);
+  padding: 0.2em 0.45em;
+  border-radius: 0.45em;
+  font-size: 0.9em;
+}
+.hq-card footer span {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.hq-card footer small,
+.hq-card footer time {
+  font-size: 0.95em;
+}
+.hq-card .perf-tiles span {
+  font-size: 0.9em;
+  padding-inline: 0.35em;
+}
+.hq-card .perf-tiles small {
+  font-size: max(9px, 0.95em);
+}
+.hq-card .perf-tiles a {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hq-card .perf-tiles span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

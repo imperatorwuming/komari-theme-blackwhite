@@ -5,6 +5,30 @@ async function runRoundScenario() {
   const store = require("./src/round-store.js").roundStore(__storageDir__, isMissingFile, () => now);
   const model = require("./src/report-model.js");
   const node = "c388e74d-a922-4ae1-bd10-1fb30e2e53de";
+  const perf = require("./src/performance.js");
+  const routes = new Map(), worker = {role:"node",key:"node:"+node,id:node};
+  const state = {inventory:[{uuid:node}],workers:{[worker.key]:{features:["hardware-quality"]}}};
+  const measurements = perf.createPerformance({storageDir:__storageDir__,isMissingFile,
+    readBody:req=>req.body,respond:(res,status,body)=>Object.assign(res,{status,body})},
+    {route:(method,path,admin,fn)=>routes.set(method+" "+path,fn),auth:()=>worker,save:()=>{}});
+  function request(key,body) {
+    const res={};
+    routes.get(key)({url:key.split(" ")[1],body},res,state);
+    if(res.status!==200)throw new Error("Performance route failed "+key);
+    return res.body;
+  }
+  const db=require("./src/spare-cores.js");
+  const snapshot=db.check(require("./src/spare-cores.json"));
+  const index=db.indexData(snapshot);
+  if (!index.model("AMD EPYC 9R14")||index.models.length<40)throw new Error("Spare Cores index failed");
+  const hardwarePlan={name:"HQ",clients:[node],groups:[],enabled:true,mode:"standard",timeoutMinutes:120,timing:{type:"rules",rules:[{type:"daily",times:["04:00"],timezone:"Asia/Shanghai"}]}};
+  const settings=request("PUT /performance/settings",{revision:0,config:{...perf.defaults,enabled:true,plans:[hardwarePlan]}});
+  request("POST /performance/run",{nodes:[node],planId:settings.config.plans[0].id,revision:1});
+  const task=measurements.claim(state,worker);
+  if(task.operation!=="hardware-quality")throw new Error("Expected HQ");
+  measurements.complete(state,worker,{id:task.id,data:{state:"ok",kind:"hardware-quality",report:{Benchmark:{total:30,cpu:30}}}},{});
+  if(request("GET /performance").nodes[node].hq.scores.total!==30)throw new Error("HQ score mismatch");
+  console.log("Official Komari runtime: standalone HQ dispatch and summary passed");
   const homeRoutes = require("./src/home-routes.js").homeRouteStore(__storageDir__, isMissingFile, () => now);
   homeRoutes.observe({nodeUuid:node,operation:"route",direction:"VPS→大陆",options:{family:"4",protocol:"tcp"},source:{carrier:"移动",city:"上海"},target:"8.8.8.8",completedAt:new Date(now).toISOString(),data:{kind:"route",state:"ok",complete:true,hops:[{asn:"AS58807"}]}});
   const projected = homeRoutes.summary([node]);

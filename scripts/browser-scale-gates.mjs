@@ -524,6 +524,14 @@ const server = createServer(async (request, response) => {
     count("me", fixture.run);
     return sendJson(response, { logged_in: Boolean(fixture.ui) && !fixture.auroraGuest, username: "test", uuid: "test" });
   }
+  if(fixture.perf && url.pathname.startsWith("/api/blackwhite-network-observatory/v2/")){
+    const now=Date.now();
+    if(url.pathname.endsWith("/ladder"))return sendJson(response,{date:"2026-12-17",items:[{name:"AMD EPYC 9R14",rank:1,score:152}]});
+    const hq={scores:{total:16557,cpu:7416,memory:7904,disk:1237},pct:{total:1.1,cpu:1.7,memory:2.7,disk:2},at:now,single:531,multi:516,cores:1,latency:228,iops:168,mode:"standard"};
+    if(url.pathname.endsWith("/history"))return sendJson(response,{source:"hardware-quality",hq:[{...hq,io:[[673,6380,168,1600]]},{...hq,at:now-86400000}]});
+    if(url.pathname.endsWith("/settings"))return sendJson(response,{source:"hardware-quality",revision:1,config:{enabled:true,plans:[],autoUpdate:true,display:true},zones:["Asia/Shanghai"],nodes:[{uuid:"node-0",name:"test-0",ready:true,online:true,phase:"idle",group:"US"}]});
+    return sendJson(response,{source:"hardware-quality",nodes:{"node-2":{},"node-0":{hq:{...hq,scores:{...hq.scores,gpu:3100,total:19657},compute:45123}},"node-1":{hq}}});
+  }
   if (fixture.ui && url.pathname === "/api/admin/client/list") return sendJson(response, nodeList(fixture.nodes).map(node => fixture.docs ? node : ({ ...node, capability_ping: false })));
   if (fixture.ui && url.pathname === "/api/admin/ping") return sendJson(response, fixturePingTaskNames(fixture).map((name, index) => ({ id: index + 1, name, type: "icmp", interval: 60, clients: nodeList(fixture.nodes).map((node) => node.uuid) })));
   if ((url.pathname === '/api/blackwhite-network-observatory/v3/public/speeds' || (url.pathname === '/api/blackwhite-network-observatory/v3/home-speeds' && request.method === 'GET'))) {
@@ -543,7 +551,7 @@ const server = createServer(async (request, response) => {
     count('home-routes');
     if (fixture.aurora) {
       const data = auroraRoutes(fixture.crystal);
-      return sendJson(response, {...data, pingBindings: fixture.provincePing ? Object.fromEntries(fixturePingTaskNames(fixture).map((_, index) => [index + 1, ["node-0"]])) : undefined, diagnostics: fixture.homeDiagnostics, ipCapabilityExpanded: fixture.ipCapabilityExpanded, quickCheck: !fixture.crystal || Boolean(fixture.crystalControls), nodes:fixture.auroraNoMeasurements?{}:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,data.nodes['node-0']])), configuredFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,fixture.auroraRouteFamilies??fixture.auroraFamilies??['4','6']])), quickFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,['4','6']])), ...(fixture.auroraEmpty ? {available:false,nodes:{},configuredFamilies:{"node-0":[]},quickCheck:false,quickFamilies:{}} : {}), display: !fixture.auroraHidden});
+      return sendJson(response, {...data, performance:fixture.perf, pingBindings: fixture.provincePing ? Object.fromEntries(fixturePingTaskNames(fixture).map((_, index) => [index + 1, ["node-0"]])) : undefined, diagnostics: fixture.homeDiagnostics, ipCapabilityExpanded: fixture.ipCapabilityExpanded, quickCheck: !fixture.crystal || Boolean(fixture.crystalControls), nodes:fixture.auroraNoMeasurements?{}:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,data.nodes['node-0']])), configuredFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,fixture.auroraRouteFamilies??fixture.auroraFamilies??['4','6']])), quickFamilies:Object.fromEntries(nodeList(fixture.nodes).map(n=>[n.uuid,['4','6']])), ...(fixture.auroraEmpty ? {available:false,nodes:{},configuredFamilies:{"node-0":[]},quickCheck:false,quickFamilies:{}} : {}), display: !fixture.auroraHidden});
     }
     if (fixture.reports) return sendJson(response, { available: true, nodes: Object.fromEntries(nodeList(fixture.nodes).filter(n => fixture.ui || homeRouteNodes.includes(n.uuid)).map(n => [n.uuid,Object.fromEntries(['4','6'].map(f=>[f,cardProjection(projectedRouteFamilies[f],cardStamp(n.uuid,'routes',f))]))])), quickCheck:Boolean(fixture.ui),quickFamilies:fixture.ui?cardFamilies(fixture):{}, published: homeRouteNodes, display: homeRouteDisplay, labelMode: homeRouteLabelMode, showDetails: homeRouteShowDetails, access: fixture.ui ? "admin" : "public" });
     response.writeHead(404, { 'Content-Type':'application/json' });
@@ -1104,12 +1112,13 @@ try {
     await shot("publish", "#network-routes");
     await open(network + "&panel=traffic-reset", "#network-ip-capability .report-checkbox");
     await shot("capabilities", "#network-traffic-reset");
-    await open(network + "&panel=agents&nodes=node-0", ".measurement-install");
+    await open("/?view=theme-manage&section=agents&nodes=node-0", ".measurement-install");
     await shot("probe", "#network-agents");
     await select("details.measurement-install summary", "卸载探测器");
     await shot("probe-uninstall", "details.measurement-install", "center");
     await open(network + "&panel=targets", "#network-targets .network-form");
     await shot("targets", "#network-targets");
+    await open(network + "&panel=points", ".measurement-probes");
     await shot("measurement-point", ".measurement-probes", "center");
     await open(network + "&panel=plans&nodes=node-0", ".report-plan-steps");
     await select(".report-preset-grid button", "TcpQuality 完整检测");
@@ -1129,6 +1138,13 @@ try {
     await cdp.value("document.querySelector('.instance-report-form button[type=submit]').click()");
     await waitUntil(cdp, "document.querySelector('.instance-report-frame') !== null", 12000);
     await shot("report-export");
+    activeFixture = { ...activeFixture, perf: { nodes: ["node-0", "node-1"], expanded: false } };
+    await open("/?view=theme-manage&section=performance", ".pf-settings .hq-plans button");
+    await select(".hq-plans button", "新建方案");
+    await waitUntil(cdp, "document.querySelector('.hq-plans input[type=time]') !== null", 5000);
+    await shot("performance-plan", ".pf-settings");
+    await open("/performance", ".pf-board .pf-score");
+    await shot("performance-ranking");
   } else {
   if (!crystalOnly) {
   if (!process.env.BROWSER_REPORT_GATES_ONLY) {
@@ -1763,10 +1779,10 @@ try {
     await cdp.value(`Array.from(document.querySelectorAll('.report-plan-panel button')).find(b=>b.textContent.includes('预览每台')).click()`);
     await waitUntil(cdp,`document.querySelector('.report-coverage-preview details')!==null`,2000);
     if(process.env.BROWSER_GATE_SCREENSHOT)await captureScreenshot(cdp,`${process.env.BROWSER_GATE_SCREENSHOT}.report-plan-mobile-${appearance}.png`);
-    failGate(await cdp.value(`['主页延迟检测','主页三网线路','检测方案','探测器与测量点','目标端点'].every(title=>Array.from(document.querySelectorAll('.blackwhite-studio-panel h2')).some(e=>e.textContent===title))`), 'network center panels missing');
+    failGate(await cdp.value(`['主页延迟检测','主页三网线路','检测方案','大陆测量点与公网地址','目标端点','高级设置'].every(title=>Array.from(document.querySelectorAll('.blackwhite-studio-panel h2')).some(e=>e.textContent===title))`), 'network center panels missing');
     failGate(await cdp.value(`!document.body.textContent.includes('旧版单次检测与历史') && !document.body.textContent.includes('工具诊断与旧计划') && !document.body.textContent.includes('兼容与迁移')`), 'removed network functionality is still visible');
     failGate(await cdp.value(`Array.from(document.querySelectorAll('.report-target-checklist input:checked')).length===1`),'instance shortcut lost selected VPS');
-    await cdp.value(`document.querySelector('#network-agents').scrollIntoView({block:'start'})`);
+    await cdp.value(`document.querySelector('#network-points').scrollIntoView({block:'start'})`);
     await cdp.value(`document.querySelector('input[aria-label="搜索并选择VPS"]').focus()`);
     await cdp.call('Input.insertText',{text:'2 scale'});
     await waitUntil(cdp,`document.querySelectorAll('.measurement-node-switcher [role="option"]').length===1 && document.querySelector('.measurement-node-switcher [role="option"]').textContent.includes('Scale Node 2')`,2000);
@@ -1799,6 +1815,7 @@ try {
     await cdp.value(`localStorage.setItem('appearance',JSON.stringify(${JSON.stringify('crystal-'+appearance)}))`);
     await cdp.call('Page.navigate',{url:`http://127.0.0.1:${address.port}/?view=theme-manage&section=network&panel=agents&nodes=node-0`});
     await waitUntil(cdp,`document.querySelector('.measurement-install pre')?.textContent.includes('--upgrade') && document.querySelector('.measurement-install pre')?.textContent.includes('--enable-tcpquality-full')`,6000);
+    failGate(await cdp.value(`document.querySelector('.blackwhite-studio-nav [aria-current="page"]').textContent.includes('探测器管理') && !document.querySelector('.measurement-endpoint') && !!document.querySelector('.agent-list')`),'legacy agent link did not open the shared fleet');
     const mutations=requestCounts.get('measurement-maintenance')?.['credential-mutation']||0;
     await cdp.value(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedUpgrade=text}}});Array.from(document.querySelectorAll('.measurement-install button')).find(b=>b.textContent==='复制升级命令').click()`);
     await waitUntil(cdp,`window.__copiedUpgrade?.includes('--upgrade') && window.__copiedUpgrade?.includes('--enable-tcpquality-full')`,2000);
@@ -1849,7 +1866,7 @@ try {
   await waitUntil(cdp,`document.querySelector('.network-credential-reveal code')?.textContent.length===64`,2000);
   failGate((requestCounts.get('measurement-maintenance')?.['credential-mutation']||0)===mutationsBeforeReset+1,'confirmed reset did not issue exactly one credential');
   failGate(await cdp.value(`(()=>{const command=document.querySelector('.network-credential-reveal pre').textContent;return command.includes('agent.py configure') && command.includes('--upgrade --enable-tcpquality-full') && command.includes(' && ')})()`),'reset must configure the new credential before enabling the full executor');
-  await cdp.call('Page.navigate',{url:`http://127.0.0.1:${address.port}/?view=theme-manage&section=network&panel=agents&nodes=node-1`});
+  await cdp.call('Page.navigate',{url:`http://127.0.0.1:${address.port}/?view=theme-manage&section=agents&nodes=node-1`});
   await waitUntil(cdp,`Array.from(document.querySelectorAll('.measurement-agent button')).some(b=>b.textContent==='生成 VPS 接入凭证')`,6000);
   failGate(await cdp.value(`document.querySelector('.measurement-install pre').textContent.includes('--enable-tcpquality-full') && !document.querySelector('.measurement-install pre').textContent.includes('--upgrade')`),'new VPS install command must enable the shared full executor');
   await cdp.value(`(()=>{const select=document.querySelector('.measurement-install select');select.value='lite';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -1857,6 +1874,13 @@ try {
   await cdp.value(`Array.from(document.querySelectorAll('.measurement-agent button')).find(b=>b.textContent==='生成 VPS 接入凭证').click()`);
   await waitUntil(cdp,`document.querySelector('.network-credential-reveal pre')?.textContent.includes('--enable-tcpquality-full')`,2000);
   failGate(await cdp.value(`!document.querySelector('.network-credential-reveal pre').textContent.includes('agent.py configure') && document.querySelector('.network-credential-reveal pre').textContent.includes("--profile 'lite'")`),'new VPS credential command must remain a fresh installation with the selected profile');
+  await waitUntil(cdp,`document.querySelectorAll('.agent-list td input:enabled').length===2`,2000);
+  await cdp.value(`document.querySelector('.agent-fleet .network-actions button').click()`);
+  await cdp.value(`Array.from(document.querySelectorAll('.agent-fleet button')).find(b=>b.textContent==='开启自动更新').click()`);
+  await waitUntil(cdp,`document.querySelector('dialog[open] h2')?.textContent.includes('2 台 VPS')`,2000);
+  await cdp.value(`Array.from(document.querySelectorAll('dialog[open] button')).find(b=>b.textContent==='确认修改').click()`);
+  await waitUntil(cdp,`document.querySelector('.agent-fleet [role=status]')?.textContent.includes('已更新 2 台')`,3000);
+  failGate(pointFixture.updatePolicies['node:node-0']?.enabled===true&&pointFixture.updatePolicies['node:node-1']?.enabled===true,'selected worker policies not updated');
   results.push({measurementMaintenance:'visible upgrade command, credential mutation isolation, reset cancellation/confirmation, default-off opt-in policy and uniform typography; three base appearances at 1440/390px'});
   activeFixture = { backend: BACKEND_PROFILES.official.id, nodes: 3, ui: true, network: true, reports: true, run: 'route-metadata' };
   for (const appearance of ['light','dark']) {
@@ -2149,7 +2173,7 @@ try {
     failGate(await cdp.value(`document.documentElement.scrollWidth <= innerWidth + 1`), 'Studio overflows mobile viewport');
     for (const [device, width, height] of [['desktop', 1440, 1000], ['mobile', 390, 844]]) {
       await cdp.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: device === 'mobile' });
-      for (const [index, section] of ['appearance', 'overview', 'views', 'assets', 'network'].entries()) {
+      for (const [index, section] of ['appearance', 'overview', 'views', 'assets', 'agents', 'network', 'performance'].entries()) {
         await cdp.value(`document.querySelectorAll('.blackwhite-studio-nav nav button')[${index}].click()`);
         await waitUntil(cdp, `document.activeElement === document.querySelector('.blackwhite-studio-heading h1')`, 2_000);
         failGate(await cdp.value(`document.documentElement.scrollWidth <= innerWidth + 1`), `Studio ${section} overflows ${device} viewport`);
@@ -2161,7 +2185,7 @@ try {
     await waitUntil(cdp, `document.documentElement.dataset.appearance === 'dark' && document.querySelector('.blackwhite-studio-nav') !== null`, 8_000);
     for (const [device, width, height] of [['desktop', 1440, 1000], ['mobile', 390, 844]]) {
       await cdp.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: device === 'mobile' });
-      for (const [index, section] of ['appearance', 'overview', 'views', 'assets', 'network'].entries()) {
+      for (const [index, section] of ['appearance', 'overview', 'views', 'assets', 'agents', 'network', 'performance'].entries()) {
         await cdp.value(`document.querySelectorAll('.blackwhite-studio-nav nav button')[${index}].click()`);
         await waitUntil(cdp, `document.activeElement === document.querySelector('.blackwhite-studio-heading h1')`, 2_000);
         failGate(await cdp.value(`document.documentElement.scrollWidth <= innerWidth + 1`), `Studio ${section} overflows ${device} viewport`);

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useWorkspaceState } from "@/components/shell/WorkspaceMemory";
+import { HomeLink } from "@/components/shell/HomeLink";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
@@ -9,6 +10,7 @@ import "./workspace.css";
 
 import {
   fraction,
+  incomplete,
   hqKeys,
   hqLabels,
   hqPath,
@@ -35,7 +37,7 @@ export default function Ranking() {
     staleTime: 300000,
     retry: false,
   });
-  const [search, filter] = useState("");
+  const [search, filter] = useWorkspaceState("search", "");
   const needle = search.trim().toLowerCase();
   const nodes = overview.data?.nodes;
   const options = meta.filter((n) => nodes?.[n.uuid]);
@@ -49,7 +51,10 @@ export default function Ranking() {
     .flatMap((n) => {
       const h = nodes?.[n.uuid].hq;
       const value = h && hardwareScore(h, hqKey);
-      return h && value != null && n.name.toLowerCase().includes(needle)
+      return h &&
+        (hqKey !== "total" || !incomplete(h)) &&
+        value != null &&
+        n.name.toLowerCase().includes(needle)
         ? [{ n, h, value }]
         : [];
     })
@@ -63,7 +68,7 @@ export default function Ranking() {
           <h1>性能天梯</h1>
         </div>
         <div className="pf-tools">
-          <Link to="/">首页</Link>
+          <HomeLink>首页</HomeLink>
           {admin && (
             <Link to="/?view=theme-manage&section=performance">
               性能观测设置
@@ -109,7 +114,7 @@ export default function Ranking() {
               >
                 https://github.com/xykt/HardwareQuality
               </a>
-              ，综合分受已测项目与 GPU 影响。
+              ，综合榜仅收录 CPU、内存与磁盘均完整的成绩，GPU 会影响总分。
             </p>
             <input
               type="search"

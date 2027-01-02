@@ -1,3 +1,4 @@
+import { useWorkspaceState } from "@/components/shell/WorkspaceMemory";
 import {
   lazy,
   Suspense,
@@ -65,21 +66,21 @@ export function Instance() {
   const chartType = localChartType;
   const selectView = (view: InstanceView) => {
     startTransition(() => setChartType(view));
-    if (view === "network" || view === "performance")
+    if (view !== "load")
       navigate(`/instance/${uuid}?focus=${view}`, { replace: true });
-    else if (focus === "network" || focus === "performance")
+    else if (focus)
       navigate(`/instance/${uuid}`, { replace: true });
   };
-  const [loadHours, setLoadHours] = useState(0);
-  const [pingHours, setPingHours] = useState(DEFAULT_PING_HOURS);
-  const [trafficHours, setTrafficHours] = useState(24);
-  const [customLoad, setCustomLoad] = useState(false);
-  const [customPing, setCustomPing] = useState(false);
-  const [customTraffic, setCustomTraffic] = useState(false);
-  const [rangeDraft, setRangeDraft] = useState(() =>
+  const [loadHours, setLoadHours] = useWorkspaceState("loadHours", 0);
+  const [pingHours, setPingHours] = useWorkspaceState("pingHours", DEFAULT_PING_HOURS);
+  const [trafficHours, setTrafficHours] = useWorkspaceState("trafficHours", 24);
+  const [customLoad, setCustomLoad] = useWorkspaceState("customLoad", false);
+  const [customPing, setCustomPing] = useWorkspaceState("customPing", false);
+  const [customTraffic, setCustomTraffic] = useWorkspaceState("customTraffic", false);
+  const [rangeDraft, setRangeDraft] = useWorkspaceState("rangeDraft", () =>
     previousEveningInZone(Date.now(), themeSettings.displayTimeZone),
   );
-  const [appliedRange, setAppliedRange] = useState<PingTimeRange>(
+  const [appliedRange, setAppliedRange] = useWorkspaceState<PingTimeRange>("appliedRange",
     () =>
       resolveRangeInZone(
         previousEveningInZone(Date.now(), themeSettings.displayTimeZone),
@@ -94,7 +95,10 @@ export function Instance() {
     themeSettings.displayTimeZone,
   );
 
+  const [rangeZone, setRangeZone] = useWorkspaceState("rangeZone", themeSettings.displayTimeZone);
   useEffect(() => {
+    if (rangeZone === themeSettings.displayTimeZone) return;
+    setRangeZone(themeSettings.displayTimeZone);
     const draft = previousEveningInZone(
       Date.now(),
       themeSettings.displayTimeZone,
@@ -103,7 +107,7 @@ export function Instance() {
     if (!resolved) return;
     setRangeDraft(draft);
     setAppliedRange(resolved);
-  }, [themeSettings.displayTimeZone]);
+  }, [themeSettings.displayTimeZone, rangeZone, setRangeZone, setRangeDraft, setAppliedRange]);
   const chartControlsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -175,7 +179,7 @@ export function Instance() {
     if (!loadRanges.some((range) => range.value === loadHours)) {
       setLoadHours(loadRanges[0]?.value ?? 0);
     }
-  }, [loadHours, loadRanges]);
+  }, [loadHours, loadRanges, setLoadHours]);
 
   useEffect(() => {
     if (!pingRanges.some((range) => range.value === pingHours)) {
@@ -185,7 +189,7 @@ export function Instance() {
           DEFAULT_PING_HOURS,
       );
     }
-  }, [pingHours, pingRanges]);
+  }, [pingHours, pingRanges, setPingHours]);
 
   useEffect(() => {
     if (!trafficRanges.some((range) => range.value === trafficHours)) {
@@ -195,7 +199,7 @@ export function Instance() {
           24,
       );
     }
-  }, [trafficHours, trafficRanges]);
+  }, [trafficHours, trafficRanges, setTrafficHours]);
 
   useEffect(() => {
     if (themeSettings.isReady && !showPingChart && chartType === "ping") {

@@ -8,7 +8,12 @@ const M = require("./native-model.js");
 const { createReference } = require("./spare-cores.js");
 const { hardwareStore } = require("./hardware.js");
 const OP = "hardware-quality";
-const HQ_TOOLS = ["bash", "curl", "jq", "bc", "sysbench", "fio", "geekbench5"];
+const CAPABILITY = "hq-native";
+const WEEKLY_ID = "85105cee-9fe6-5da0-8114-c88273090070";
+const weeklyTiming = M.timing({
+  type: "rules",
+  rules: [{ type: "weekly", weekdays: [7], time: "04:00", timezone: "Asia/Shanghai" }],
+}, OP);
 const defaults = {
   enabled: false,
   display: false,
@@ -78,6 +83,21 @@ function config(input, inventory, previous = []) {
 }
 const applies = (plan, n) =>
   plan.clients.includes(n.uuid) || plan.groups.includes(n.group);
+// Workers may opt their own node into a fixed plan, never edit an admin's
+// schedule, resume paused plans, or change how other nodes are published.
+function weeklyStatus(s, uuid) {
+  const node = s.inventory.find((n) => n.uuid === uuid);
+  if (!node) return "unknown";
+  const c = state(s).config;
+  if (c.plans.some((p) => applies(p, node))) return "covered";
+  if (s.perf?.source === OP && !c.enabled) return "paused";
+  const p = c.plans.find((plan) => plan.id === WEEKLY_ID);
+  if (!p) return c.plans.length < 64 ? "available" : "manual";
+  return p.enabled && p.scheduled && p.mode === "standard" &&
+    p.timeoutMinutes === 120 && !p.groups.length &&
+    JSON.stringify(p.timing) === JSON.stringify(weeklyTiming)
+    ? "available" : "manual";
+}
 function scope(s, admin) {
   const c = state(s).config;
   if (!c.enabled || (!admin && !c.publish)) return [];
@@ -95,6 +115,32 @@ function createPerformance(ctx, { route, save }) {
     ctx.isMissingFile,
   );
   const reference = createReference(directory, ctx);
+  function enrollWeekly(s, uuid) {
+    const status = weeklyStatus(s, uuid);
+    if (status !== "available") return { status };
+    const old = state(s);
+    const plans = [...old.config.plans];
+    const index = plans.findIndex((plan) => plan.id === WEEKLY_ID);
+    if (index < 0) {
+      plans.push({
+        id: WEEKLY_ID, name: "HQ 硬件质量检测（默认）", enabled: true,
+        scheduled: true, mode: "standard", timeoutMinutes: 120,
+        clients: [uuid], groups: [], timing: weeklyTiming,
+      });
+    } else {
+      const plan = plans[index];
+      plans[index] = { ...plan, clients: [...plan.clients, uuid] };
+    }
+    const c = config({
+      ...old.config, plans, enabled: true,
+      display: s.perf?.source === OP ? old.config.display : true,
+    }, s.inventory, old.config.plans);
+    const nextAt = M.next(weeklyTiming, Date.now());
+    old.tasks[uuid] = { ...old.tasks[uuid], due: { [WEEKLY_ID]: nextAt } };
+    s.perf = { source: OP, config: c, revision: old.revision + 1, tasks: old.tasks };
+    save(s);
+    return { status: "enrolled", nextAt };
+  }
   function refresh(s) {
     const c = state(s).config;
     if (c.enabled && c.autoUpdate)
@@ -118,6 +164,7 @@ function createPerformance(ctx, { route, save }) {
     return {
       source: OP,
       revision,
+      nativeHQ: true,
       config,
       zones: M.TIMEZONES,
       reference: reference.info(),
@@ -129,8 +176,7 @@ function createPerformance(ctx, { route, save }) {
           name: n.name,
           group: n.group,
           publicVisible: n.publicVisible,
-          ready: w?.features?.includes(OP) === true,
-          missing: HQ_TOOLS.filter((tool) => !w?.tools?.includes(tool)),
+          ready: w?.features?.includes(CAPABILITY) === true,
           online: !!w && now - w.seenAt < 90000,
           phase:
             t?.lease?.until > now
@@ -138,7 +184,21 @@ function createPerformance(ctx, { route, save }) {
               : t?.manual?.until > now
                 ? "queued"
                 : "idle",
-          last: t?.last,
+          last:
+            t?.manual && t.manual.until <= now
+              ? {
+                  at: t.manual.until,
+                  state: "failed",
+                  diagnostic:
+                    "手动任务排队超时，请检查探测器是否在线或正在执行其他任务",
+                }
+              : t?.lease && t.lease.until <= now
+                ? {
+                    at: t.lease.until,
+                    state: "failed",
+                    diagnostic: "HQ 超时，未收到执行器报告",
+                  }
+                : t?.last,
           nextAt:
             t?.due && Object.keys(t.due).length
               ? Math.min(...Object.values(t.due))
@@ -211,7 +271,7 @@ function createPerformance(ctx, { route, save }) {
     const now = Date.now();
     let queued = 0;
     for (const id of new Set(nodes)) {
-      if (!s.workers["node:" + id]?.features?.includes(OP)) continue;
+      if (!s.workers["node:" + id]?.features?.includes(CAPABILITY)) continue;
       const t = (p.tasks[id] ||= { due: {} });
       if (t.lease?.until > now || t.manual?.until > now || t.cooldown > now)
         continue;
@@ -228,7 +288,7 @@ function createPerformance(ctx, { route, save }) {
     if (
       w.role !== "node" ||
       !c.enabled ||
-      !s.workers[w.key]?.features?.includes(OP) ||
+      !s.workers[w.key]?.features?.includes(CAPABILITY) ||
       active(s, w)
     )
       return null;
@@ -288,6 +348,7 @@ function createPerformance(ctx, { route, save }) {
     t.last = {
       id: lease.id,
       at: Date.now(),
+      archived: true,
       state: ok ? data.state : "failed",
       diagnostic:
         typeof data.diagnostic === "string"
@@ -300,12 +361,25 @@ function createPerformance(ctx, { route, save }) {
     save(s);
     return ctx.respond(res, 200, { ok: true });
   }
+  route("GET", "/performance/:id/reports/:task", true, (req, res, s) => {
+    const [id, , task] = String(req.url).split("?")[0].split("/").slice(-3);
+    const report =
+      UUID.test(id) &&
+      UUID.test(task) &&
+      s.inventory.some((n) => n.uuid === id) &&
+      hardware.report(id, task);
+    if (!report) return ctx.respond(res, 404, { error: "报告不存在或已过期" });
+    ctx.respond(res, 200, report);
+  });
   for (const admin of [true, false]) {
     const base = admin ? "/performance" : "/public/performance";
     route("GET", base, admin, (_req, res, s) => {
       const nodes = {};
       for (const n of scope(s, admin))
-        nodes[n.uuid] = { hq: hardware.latest(n.uuid) };
+        nodes[n.uuid] = {
+          hq: hardware.latest(n.uuid),
+          ...(admin ? { reportId: hardware.reportId(n.uuid) } : {}),
+        };
       ctx.respond(res, 200, { source: OP, nodes });
     });
     route("GET", base + "/:id/history", admin, (req, res, s) => {
@@ -315,6 +389,7 @@ function createPerformance(ctx, { route, save }) {
       ctx.respond(res, 200, {
         source: OP,
         hq: hardware.history(id, admin),
+        ...(admin ? { reports: hardware.reports(id) } : {}),
         reference: reference.current().model(n.cpuModel),
       });
     });
@@ -325,6 +400,6 @@ function createPerformance(ctx, { route, save }) {
       ctx.respond(res, 200, { ...ref.stats(), items: ref.models });
     });
   }
-  return { claim, active, complete, home, refresh };
+  return { claim, active, complete, home, refresh, weeklyStatus, enrollWeekly };
 }
 module.exports = { createPerformance, config, defaults };

@@ -23,13 +23,16 @@ function HardwareCard({
   h,
   uuid,
   model,
+  reportId,
 }: {
+  reportId?: string;
   h: Hardware;
   uuid: string;
   model?: string;
 }) {
+  const useSysbench = h.scores.cpu == null && h.sysbench != null;
   const readings = {
-    cpu: "GB5 单核 " + fmt(h.single),
+    cpu: useSysbench ? "Sysbench 单核" : "GB5 单核 " + fmt(h.single),
     memory: "延迟 " + fmt(h.latency) + " ns",
     disk: "4K 读 " + fmt(h.iops) + " IOPS",
     gpu: "GB5 " + fmt(h.compute),
@@ -73,8 +76,12 @@ function HardwareCard({
                 <Icon aria-hidden />
                 {hqLabels[k]}
               </b>
-              <strong>{fmt(h.scores[k])}</strong>
-              <span>{fraction(h, k)}</span>
+              <strong>
+                {fmt(h.scores[k] ?? (k === "cpu" ? h.sysbench : undefined))}
+              </strong>
+              <span>
+                {k === "cpu" && useSysbench ? "事件/秒" : fraction(h, k)}
+              </span>
               <small>{readings[k]}</small>
             </Link>
           );
@@ -94,8 +101,8 @@ function HardwareCard({
             hour12: false,
           })}
         </time>
-        <Link to={hqPath(uuid)}>
-          评分明细
+        <Link to={hqPath(uuid) + (reportId ? "&report=" + reportId : "")}>
+          {reportId ? "完整报告" : "评分明细"}
           <ArrowUpRight aria-hidden />
         </Link>
       </footer>
@@ -117,7 +124,15 @@ export default function PerformanceCard({ uuid }: { uuid: string }) {
             : "正在读取性能摘要…"}
       </small>
     );
-  if (node.hq) return <HardwareCard h={node.hq} uuid={uuid} model={model} />;
+  if (node.hq)
+    return (
+      <HardwareCard
+        h={node.hq}
+        reportId={node.reportId}
+        uuid={uuid}
+        model={model}
+      />
+    );
   return (
     <div className="crystal-panel perf-card">
       硬件性能 · 暂无有效 HQ 评分　<Link to={hqPath(uuid)}>查看详情 ↗</Link>

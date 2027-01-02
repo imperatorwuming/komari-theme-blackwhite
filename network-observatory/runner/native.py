@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fixed native measurements. Jobs are data; no supplied text is executed."""
+import base64
 import hashlib
 import ipaddress
 import json
@@ -1341,12 +1342,10 @@ def performance_capacity():
 # with an explicit file allowlist also install it. No commands from the panel.
 HQ_SCRIPT = ("https://raw.githubusercontent.com/xykt/HardwareQuality/55af322f1f2c0b4f2aac15b7c473748f4a036d80/hardware.sh",
              "97ce4b010c2e9789d1b42734aaf46907678d2d703f0e1d1a61afbb3c931ec132")
-HQ_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
-HQ_TOOLS = ("bash", "curl", "jq", "bc", "sysbench", "fio", "geekbench5")
 
 
 def hq_report(raw):
-    """Only send fields consumed by the HQ display. Never relay the full archive."""
+    """Whitelist metrics for the summary, separate from the private report."""
     def pick(obj, fields):
         if not isinstance(obj, dict):
             return {}
@@ -1384,60 +1383,98 @@ def hq_report(raw):
     }
 
 
-def hardware_quality(options, directory):
+def validate_hq_options(options):
     if not isinstance(options, dict) or set(options) != {'mode', 'timeoutMinutes'}:
         raise ValueError('无效的 HQ 检测参数')
     mode, minutes = options['mode'], options['timeoutMinutes']
     if mode not in ('standard', 'deep') or type(minutes) is not int or minutes not in (30, 60, 90, 120, 150, 180):
         raise ValueError('无效的 HQ 模式或超时')
-    total, available, cores = performance_capacity()
-    if total < 768 or available < 512:
-        raise ValueError('已跳过 HQ，需要至少 768 MiB 总内存和 512 MiB 可用内存')
-    if hasattr(os, 'getloadavg') and os.getloadavg()[0] > 1.5 * max(cores, os.cpu_count() or 1):
-        raise ValueError('负载过高，已跳过 HQ')
-    if shutil.disk_usage(directory).free < 1536 * _MIB:
-        raise ValueError('HQ 工作目录至少需要 1.5 GiB 可用空间')
-    path = HQ_PATH
-    missing = [t for t in HQ_TOOLS if not shutil.which(t, path=path)]
-    if missing:
-        raise ValueError('请先安装 HQ 依赖：' + '、'.join(missing))
+
+
+def hq_archive(text, directory, env):
+    # Skip the animated progress bar. Retain diagnostics if HQ produced no report.
+    text = text.replace('\r', '\n')
+    header = re.search(r'(?m)^\+{30,}\s*\n[^\r\n]*(?:Hardware|硬件质量)', text)
+    if header:
+        text = text[header.start():]
+    archive = {'cleanLog': '\n'.join(line for line in text.splitlines() if line.strip())[-32000:]}
+    link = re.search(r'https://report\.check\.place/hardware/[a-z0-9_-]{1,100}\.svg\b', text, re.I)
+    if link:
+        # Only this literal HTTPS origin, no redirects. The UI renders the
+        # snapshot exclusively in an image context, never as document markup.
+        archive['reportUrl'] = link.group()
+        image = directory / 'report.svg'
+        try:
+            status, _, _ = execute(['curl', '-q', '-fsS', '--proto', '=https', '--max-time', '12',
+                                    '--max-filesize', '196608', '-o', str(image), link.group()], timeout=14, env=env)
+            if not status and not image.is_symlink() and image.is_file() and image.stat().st_size <= 196608:
+                # The upstream GB5 bars can contain literal backspaces, invalid in XML.
+                svg = re.sub(rb'[\x00-\x08\x0b\x0c\x0e-\x1f]', b'', image.read_bytes())
+                if b'<svg' in svg[:512]:
+                    archive['snapshot'] = base64.b64encode(svg).decode('ascii')
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass  # An unavailable image never invalidates the measurements.
+    return archive
+
+
+def hardware_quality(options, directory, cancelled):
+    """Run the pinned upstream script exclusively in the full helper's private task directory."""
+    validate_hq_options(options)
     with tempfile.TemporaryDirectory(prefix='hq-', dir=directory) as tmp:
         root = Path(tmp)
-        env = {'HOME': tmp, 'TMPDIR': tmp, 'PATH': path, 'TERM': 'xterm', 'LANG': 'C.UTF-8'}
+        env = {'HOME': tmp, 'TMPDIR': tmp, 'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin',
+               'TERM': 'xterm', 'LANG': 'C.UTF-8', 'DEBIAN_FRONTEND': 'noninteractive'}
         script, output = root / 'hardware.sh', root / 'hardware.json'
-        if cancelled() or not download(HQ_SCRIPT, script, env):
+        if cancelled() or not download(HQ_SCRIPT, script, env) or cancelled():
             raise ValueError('检测已取消' if cancelled() else 'HardwareQuality 下载或 SHA-256 校验失败')
-        # Run upstream unchanged. Its own JSON output is separate from the
-        # console, which stays connected to the runner's service log.
-        argv = ['bash', str(script), '-n', '-d', tmp, '-o', str(output)]
-        if mode == 'deep':
+        argv = ['bash', str(script), '-y', '-d', tmp, '-o', str(output)]
+        if options['mode'] == 'deep':
             argv.append('-V')
-        if shutil.which('nice', path=path):
-            argv = ['nice', '-n', '10'] + argv
-        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, env=env, cwd=tmp, start_new_session=True)
-        deadline = time.monotonic() + minutes * 60
-        while process.poll() is None:
-            if cancelled() or time.monotonic() >= deadline:
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
+        deadline = time.monotonic() + options['timeoutMinutes'] * 60
+        result = {'kind': 'hardware-quality', 'state': 'failed', 'diagnostic': ''}
+        with tempfile.TemporaryFile(dir=tmp) as log:
+            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       env=env, cwd=tmp, start_new_session=True)
+            while process.poll() is None:
+                if cancelled() or time.monotonic() >= deadline:
+                    result['diagnostic'] = 'HQ 已取消' if cancelled() else 'HQ 检测超时'
+                    # Give HQ's TERM handler time to release its own temporary swap.
                     try:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        os.killpg(process.pid, signal.SIGTERM)
+                        process.wait(timeout=25)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
                     except ProcessLookupError:
                         pass
-                except ProcessLookupError:
-                    pass
-                process.wait()
-                raise ValueError('HQ 已取消' if cancelled() else 'HQ 检测超时')
-            time.sleep(.5)
-        if process.returncode or output.is_symlink() or not output.is_file() or output.stat().st_size > 2 * _MIB:
-            raise ValueError('HQ 未生成有效 JSON，退出码 ' + str(process.returncode))
+                    process.wait()
+                    break
+                time.sleep(.5)
+            log.seek(max(0, log.tell() - 131072))
+            text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log.read().decode('utf8', 'replace'))
+            text = re.sub(r'[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]', '', text)
+            result.update(hq_archive(text, root, env))
+        if result['diagnostic']:
+            return result
+        if output.is_symlink() or not output.is_file() or output.stat().st_size > 131072:
+            return dict(result, diagnostic='HQ 未生成有效 JSON，退出码 ' + str(process.returncode))
         try:
-            raw = json.loads(output.read_text(encoding='utf-8'))
+            raw = output.read_text(encoding='utf-8')
+            decoded = json.loads(raw)
+            if len(json.dumps(raw)) > 390000:
+                raw = json.dumps(decoded, ensure_ascii=False, separators=(',', ':'))
+            if len(json.dumps(raw)) <= 390000:
+                result['rawJson'] = raw
+            report = hq_report(decoded)
         except (ValueError, RecursionError) as exc:
-            raise ValueError('HQ 报告不是有效 JSON') from exc
-        report = hq_report(raw)
-        missing = [k for k in ('cpu', 'memory', 'disk') if report['Benchmark'].get(k) is None]
-        return {'kind': 'hardware-quality', 'state': 'partial' if missing else 'ok', 'report': report,
-                'diagnostic': '缺少分项：' + ', '.join(missing) if missing else ''}
+            return dict(result, diagnostic=str(exc)[:300])
+        scores = report['Benchmark']
+        missing = [label for k, label in [('total', '综合'), ('cpu', 'CPU'), ('memory', '内存'), ('disk', '磁盘')]
+                   if scores.get(k) is None or scores.get(k + '_pct') is None]
+        if missing:
+            result['diagnostic'] = 'HQ 未返回完整评分或分位：' + '、'.join(missing)
+        elif process.returncode:
+            result['diagnostic'] = 'HQ 退出码 ' + str(process.returncode)
+        return dict(result, state='partial' if result['diagnostic'] else 'ok', report=report)

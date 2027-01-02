@@ -1,3 +1,4 @@
+import { checkWorkspace } from "./workspace-browser-gates.mjs";
 import { auroraNames, auroraNodes, auroraStatus, auroraStats, auroraSeries, auroraRoutes, auroraSpeeds } from "./network-card-fixture.mjs";
 import { checkCrystal } from "./crystal-browser-gates.mjs";
 import { checkReportExports } from "./report-export-browser-gates.mjs";
@@ -528,9 +529,11 @@ const server = createServer(async (request, response) => {
     const now=Date.now();
     if(url.pathname.endsWith("/ladder"))return sendJson(response,{date:"2026-12-17",items:[{name:"AMD EPYC 9R14",rank:1,score:152}]});
     const hq={scores:{total:16557,cpu:7416,memory:7904,disk:1237},pct:{total:1.1,cpu:1.7,memory:2.7,disk:2},at:now,single:531,multi:516,cores:1,latency:228,iops:168,mode:"standard"};
-    if(url.pathname.endsWith("/history"))return sendJson(response,{source:"hardware-quality",hq:[{...hq,io:[[673,6380,168,1600]]},{...hq,at:now-86400000}]});
-    if(url.pathname.endsWith("/settings"))return sendJson(response,{source:"hardware-quality",revision:1,config:{enabled:true,plans:[],autoUpdate:true,display:true},zones:["Asia/Shanghai"],nodes:[{uuid:"node-0",name:"test-0",ready:true,online:true,phase:"idle",group:"US"}]});
-    return sendJson(response,{source:"hardware-quality",nodes:{"node-2":{},"node-0":{hq:{...hq,scores:{...hq.scores,gpu:3100,total:19657},compute:45123}},"node-1":{hq}}});
+    const report={id:"round-1",mode:"standard",at:now,state:"ok"};
+    if(url.pathname.endsWith("/reports/round-1")) return sendJson(response,{...report,cleanLog:"HardwareQuality terminal report",snapshot:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="400"><text x="20" y="60">HardwareQuality</text></svg>').toString("base64"),rawJson:JSON.stringify({Benchmark:{total:16557}})});
+    if(url.pathname.endsWith("/history"))return sendJson(response,{source:"hardware-quality",reports:[report],hq:[{...hq,io:[[673,6380,168,1600]]},{...hq,at:now-86400000}]});
+    if(url.pathname.endsWith("/settings"))return sendJson(response,{source:"hardware-quality",nativeHQ:true,revision:1,config:{enabled:true,plans:[],autoUpdate:true,display:true},zones:["Asia/Shanghai"],nodes:[{uuid:"node-0",name:"test-0",ready:true,online:true,phase:"idle",group:"US"}]});
+    return sendJson(response,{source:"hardware-quality",nodes:{"node-2":{},"node-0":{hq:{...hq,scores:{...hq.scores,gpu:3100,total:19657},compute:45123}},"node-1":{hq,reportId:"round-1"}}});
   }
   if (fixture.ui && url.pathname === "/api/admin/client/list") return sendJson(response, nodeList(fixture.nodes).map(node => fixture.docs ? node : ({ ...node, capability_ping: false })));
   if (fixture.ui && url.pathname === "/api/admin/ping") return sendJson(response, fixturePingTaskNames(fixture).map((name, index) => ({ id: index + 1, name, type: "icmp", interval: 60, clients: nodeList(fixture.nodes).map((node) => node.uuid) })));
@@ -1053,6 +1056,7 @@ function assertOfficialRequestProfile(run, nodes) {
 const results = [];
 const docsDirectory = process.env.BROWSER_DOCS_SCREENSHOT_DIR;
 const crystalOnly = process.env.BROWSER_CRYSTAL_ONLY === "1";
+const workspaceOnly = process.env.BROWSER_WORKSPACE_ONLY === "1";
 let cdp;
 const largeScaleBudgetMs = process.env.CI === "true" ? 16_000 : 12_000;
 try {
@@ -1146,7 +1150,7 @@ try {
     await open("/performance", ".pf-board .pf-score");
     await shot("performance-ranking");
   } else {
-  if (!crystalOnly) {
+  if (!crystalOnly && !workspaceOnly) {
   if (!process.env.BROWSER_REPORT_GATES_ONLY) {
   for (const backend of Object.values(BACKEND_PROFILES)) {
     for (const [nodes, budgetMs] of [[30, 4_000], [300, 6_000], [1_000, largeScaleBudgetMs]]) {
@@ -2209,11 +2213,31 @@ try {
   }
   if (!process.env.BROWSER_REPORT_GATES_ONLY) results.push({ uiRegressions: "persistent operations summary, evidence deep links, recoverable comparison presets, starter studio presets, time-zone-aware load/Ping ranges, online summary, draggable ordering, VPS task save/reload, cross-category filtering, keyboard VPS search" });
   }
-  if (!process.env.BROWSER_REPORT_GATES_ONLY) {
+  if (!workspaceOnly && !process.env.BROWSER_REPORT_GATES_ONLY) {
     await clearFixturePage(cdp);
     activeFixture = {backend: BACKEND_PROFILES.official.id, nodes: 1, aurora: true, crystal: true, luminousReference: true, workspaceMetrics: true, reports: true, ui: true, docs: true, run: "crystal", auroraHistoryPoints: 9, auroraQuotaFractions: [0.6]};
     savedUiSettings = {defaultAppearance: "crystal-light", showHomeOverview: true, showCostSummary: true};
     results.push(await checkCrystal({cdp, origin: `http://127.0.0.1:${address.port}`, waitUntil, failGate, setFixture: patch => {activeFixture = {...activeFixture, ...patch};}}));
+  }
+  if (!crystalOnly && !process.env.BROWSER_REPORT_GATES_ONLY) {
+    for (const mobile of [false, true]) {
+      await clearFixturePage(cdp);
+      const run = "workspace-" + mobile;
+      activeFixture = { backend: BACKEND_PROFILES.official.id, nodes: 60, ui: true, docs: true, aurora: true, crystal: true, luminousReference: true, workspaceMetrics: true, reports: true, run,
+        crystalControls: true, ipCapabilityExpanded: false,
+        perf: { nodes: ["node-0", "node-1", "node-2"], expanded: false },
+        homeDiagnostics: { "node-0": { "ip-quality": { "4": { at: new Date().toISOString(), state: "ok", providers: { IPinfo: { company: "isp" } } } } } },
+      };
+      const dark = process.env.WORKSPACE_REVERSE_THEMES === "1" ? !mobile : mobile;
+      const scheme = dark ? "crystal-dark" : "crystal-light";
+      savedUiSettings = { defaultAppearance: scheme, showHomeOverview: true };
+      const count = () => ({
+        routes: requestCounts.get(run)?.["home-routes"] || 0,
+        speeds: requestCounts.get(run)?.["home-speeds"] || 0,
+        ping: rpcRequests(run, "public:queryMetrics").filter(({params}) => params.metric_keys?.includes("ping.latency_ms") && params.entity_ids?.length > 1).length,
+      });
+      results.push(await checkWorkspace({cdp, origin: `http://127.0.0.1:${address.port}`, waitUntil, failGate, count, captureScreenshot, mobile, scheme}));
+    }
   }
   }
   console.log(JSON.stringify(results, null, 2));

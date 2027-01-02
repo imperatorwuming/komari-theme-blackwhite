@@ -2,11 +2,9 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useStudioNavigation } from "../settings/SettingsStudio";
-import {
-  FullScheduleEditor,
-  todayInShanghai,
-} from "../network/FullScheduleEditor";
+import { FullScheduleEditor } from "../network/FullScheduleEditor";
 import type { ReportTiming } from "@/services/reportObservatory";
+import { hqPath } from "./hardware";
 import { api } from "./api";
 import "@/styles/network-reports.css";
 import "./workspace.css";
@@ -35,14 +33,20 @@ type Node = {
   name: string;
   group: string;
   ready: boolean;
-  missing?: string[];
   online: boolean;
   publicVisible: boolean;
   phase: "running" | "queued" | "idle";
   nextAt?: number;
-  last?: { at: number; diagnostic: string; state: string };
+  last?: {
+    id: string;
+    archived?: boolean;
+    at: number;
+    diagnostic: string;
+    state: string;
+  };
 };
 type Settings = {
+  nativeHQ?: boolean;
   source: string;
   config: Config;
   revision: number;
@@ -63,11 +67,10 @@ const fresh = (): Plan => ({
     type: "rules",
     rules: [
       {
-        type: "every-days",
-        days: 30,
+        type: "weekly",
+        weekdays: [7],
         time: "04:00",
         timezone: "Asia/Shanghai",
-        startDate: todayInShanghai(),
       },
     ],
   },
@@ -80,8 +83,7 @@ function status(n: Node) {
   if (n.phase === "running") return "检测中";
   if (n.phase === "queued") return "排队中";
   if (!n.online) return "离线";
-  if (!n.ready) return "请升级探测器";
-  if (n.missing?.length) return "缺少 " + n.missing.join("、");
+  if (!n.ready) return "请升级探测器并启用完整执行器";
   return "已就绪";
 }
 export default function PerformanceSettings({ visible }: { visible: boolean }) {
@@ -91,7 +93,12 @@ export default function PerformanceSettings({ visible }: { visible: boolean }) {
     queryKey: cacheKey,
     queryFn: ({ signal }) => api<Settings>(path, "GET", undefined, signal),
     enabled: visible,
-    refetchInterval: visible ? 30000 : false,
+    refetchInterval: ({ state }) =>
+      !visible
+        ? false
+        : state.data?.nodes.some((n) => n.phase !== "idle")
+          ? 6000
+          : 30000,
     retry: false,
   });
   const [draft, edit] = useState<Pick<Settings, "config" | "revision">>();
@@ -101,10 +108,10 @@ export default function PerformanceSettings({ visible }: { visible: boolean }) {
     [busy, work] = useState(false);
   const data = settings.data;
   if (!data) return <p>{settings.error?.message || "正在读取 HQ 设置…"}</p>;
-  if (data.source !== "hardware-quality")
+  if (data.source !== "hardware-quality" || !data.nativeHQ)
     return (
       <p>
-        独立 HardwareQuality 检测需要网络观测插件 2.3.0
+        独立 HardwareQuality 检测需要网络观测插件 2.4.0
         或以上版本，请先更新插件和探测器。
       </p>
     );
@@ -131,6 +138,8 @@ export default function PerformanceSettings({ visible }: { visible: boolean }) {
   const selected = current
     ? data.nodes.filter((n) => contains(current, n))
     : [];
+  const queued = selected.filter((n) => n.phase === "queued").length;
+  const running = selected.filter((n) => n.phase === "running").length;
   async function submit(nodes?: string[]) {
     if (!data || busy) return;
     work(true);
@@ -210,22 +219,21 @@ export default function PerformanceSettings({ visible }: { visible: boolean }) {
             >
               HardwareQuality
             </a>
-            。新方案默认每 30
-            天一次，保存后生效。升级后请检查网络观测中已有的完整检测，避免重复跑分。
+            。安装探测器时可加入默认方案。新方案默认每周日 04:00（北京时间）运行一次。
+            请检查已有完整检测的时间，避免重复跑分。
           </p>
           <p>
-            HQ 会占用 CPU、内存和磁盘，并向第三方上传硬件报告和 Geekbench
-            跑分。上游报告上传使用 HTTP。仅在允许上传的节点启用。总内存低于 768
-            MiB、可用内存不足 512 MiB、磁盘空间不足 1.5 GiB 或负载过高时跳过。
+            HQ 由完整执行器以 root 运行，会自动安装依赖，按需创建和清理临时
+            Swap，并向第三方提交硬件报告和 Geekbench 成绩。HQ 上游报告使用 HTTP
+            上传。请仅为允许这些操作的节点启用，避开业务高峰。
           </p>
           <details>
-            <summary>探测器与依赖</summary>
+            <summary>探测器与报告</summary>
             <p>
-              需要探测器 2.3.0 或以上版本。使用探测器账户运行，预先安装
-              bash、curl、jq、bc、sysbench、fio 和 Geekbench
-              5。不会自动安装系统软件。精简系统建议同时安装 GNU
-              coreutils、util-linux、pciutils、dmidecode、smartmontools 和
-              lm-sensors。
+              需要探测器 2.4.0
+              或以上版本，并启用完整检测执行器（--enable-tcpquality-full）。请确保
+              bash 和 curl 可用。测试会占用
+              CPU、内存和磁盘。原始报告仅管理员可查看，公开设置只影响成绩和趋势。
             </p>
           </details>
           {!current ? (
@@ -366,6 +374,11 @@ export default function PerformanceSettings({ visible }: { visible: boolean }) {
                   ))}
                 </div>
               )}
+              {queued + running > 0 && (
+                <p role="status">
+                  排队中 {queued} 台 · 检测中 {running} 台
+                </p>
+              )}
               <div className="pf-scroll">
                 <table>
                   <thead>
@@ -402,6 +415,12 @@ export default function PerformanceSettings({ visible }: { visible: boolean }) {
                               (n.last.diagnostic ||
                                 (n.last.state === "ok" ? "已完成" : "部分完成"))
                             : "—"}
+                          {n.last?.archived && (
+                            <Link to={hqPath(n.uuid) + "&report=" + n.last.id}>
+                              {" "}
+                              查看报告 ↗
+                            </Link>
+                          )}
                         </td>
                         <td>
                           <button

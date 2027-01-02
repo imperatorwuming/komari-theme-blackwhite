@@ -94,7 +94,7 @@ export function MeasurementPointsPanel({
       setConfirm(null);
     }, registered ? "新凭证已生成，旧凭证已失效；请在对应 VPS 写入新密钥" : "接入凭证已生成，请在对应 VPS 执行安装命令并输入密钥");
   }
-  const featureNames: Record<string, string> = { "hardware-quality": "HardwareQuality 硬件检测", "stance-ip": "Stance IP 质量与解锁", "report-v3": "成组报告", "latency-samples": "延迟采样", "full-mtr": "逐跳路由", "speed-intervals": "测速分段", "http-speed": "HTTP 测速", "tcp-quality": "TCP 质量", "public-speed": "公共测速", "tcpquality-full": "TcpQuality 完整检测", "nodequality-full": "NodeQuality 完整检测", "ip-quality": "IP 质量检测", "media-unlock": "流媒体和 AI 解锁检测" };
+  const featureNames: Record<string, string> = { "hq-native": "原生 HardwareQuality 硬件检测", "stance-ip": "Stance IP 质量与解锁", "report-v3": "成组报告", "latency-samples": "延迟采样", "full-mtr": "逐跳路由", "speed-intervals": "测速分段", "http-speed": "HTTP 测速", "tcp-quality": "TCP 质量", "public-speed": "公共测速", "tcpquality-full": "TcpQuality 完整检测", "nodequality-full": "NodeQuality 完整检测", "ip-quality": "IP 质量检测", "media-unlock": "流媒体和 AI 解锁检测" };
   function selectNode(next: string) {
     setUuid(next);
     setAddress(null);
@@ -134,7 +134,7 @@ export function MeasurementPointsPanel({
         <div className="measurement-install">
           <strong>{registered ? "保留凭证升级" : "安装探测器"}</strong>
           <p>{registered ? "更新程序与服务，保留现有地址、UUID 和密钥。无需重新生成凭证。" : "先生成一次接入凭证，再到 VPS 执行下方命令，在隐藏提示中输入密钥。"}</p>
-          <p>命令默认启用 TcpQuality 和 NodeQuality 共用的完整检测执行器；参数名沿用 <code>--enable-tcpquality-full</code>，同时支持两项检测。执行器以 root 运行上游程序，仅在配置并触发完整检测时执行；NodeQuality 会向第三方上传报告。</p>
+          <p><code>--enable-tcpquality-full</code> 启用 TcpQuality、NodeQuality 与 HQ 共用的 root 执行器。新安装时每周 HQ 默认选是，可输入 n 跳过。HQ 会安装依赖、按需创建临时 Swap 并通过 HTTP 上传硬件报告。NodeQuality 也会向第三方上传报告。</p>
           {registered ? <small>升级保留当前轻量 / 完整模式及现有工具。</small> : <label>安装模式<select value={profile} onChange={e => setProfile(e.target.value)}><option value="preserve">自动选择</option><option value="lite">轻量模式</option><option value="full">完整模式</option></select></label>}
           <pre><code>{maintenanceCommand}</code></pre>
           <button disabled={!selected || busy} onClick={() => void act(() => navigator.clipboard.writeText(maintenanceCommand), registered ? "升级命令已复制，现有凭证保持不变" : "安装命令已复制")}>{registered ? "复制升级命令" : "复制安装命令"}</button>
@@ -309,7 +309,7 @@ export function MeasurementPointsPanel({
           <strong>密钥仅显示一次</strong>
           <code>{credential.token}</code>
           <pre>{command}</pre>
-          <p>{credential.reset ? "在目标 VPS 上运行：已有探测器会先提示输入新密钥，再保留凭证升级；未安装则直接安装并启用两项完整检测。" : "复制命令到对应设备运行，在隐藏输入提示中粘贴密钥。"}</p>
+          <p>{credential.reset ? "在目标 VPS 上运行：已有探测器会先提示输入新密钥，再保留凭证升级；未安装则直接安装并启用完整执行器。" : "复制命令到对应设备运行，在隐藏输入提示中粘贴密钥。"}</p>
           <button
             onClick={() =>
               void act(

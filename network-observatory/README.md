@@ -2,7 +2,7 @@
 
 **安装主题 → 安装插件 → 安装探测器**。完成三步后，所选检测会按计划自动运行。你可以在首页卡片或「节点详情 → 网络检测」查看结果。
 
-本指南适用于 **komari-theme-blackwhite 2.3.0、Blackwhite 网络观测插件 2.3.0 和 Blackwhite 探测器 2.3.0**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
+本指南适用于 **komari-theme-blackwhite 2.4.0、Blackwhite 网络观测插件 2.4.0 和 Blackwhite 探测器 2.4.0**。第一步请[安装主题并接入 Komari Agent](../README.md#安装主题)。插件支持 Komari 的 JavaScript 插件运行环境，已在官方 Komari 1.4.3、1.5.1 和 1.6.2 上验证。
 
 | 部署位置 | 组件与职责 |
 | --- | --- |
@@ -14,7 +14,7 @@
 
 ## 1. 安装面板插件
 
-1. 在 [Release v2.3.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.3.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.3.0.zip.sha256` 核验。
+1. 在 [Release v2.4.0](https://github.com/imperatorwuming/komari-theme-blackwhite/releases/latest) 的 Assets 下载 **`Blackwhite-Network-Observatory-v2.4.0.zip`**。也可以下载同名 `.sha256`，在两份文件同一目录用 `sha256sum -c Blackwhite-Network-Observatory-v2.4.0.zip.sha256` 核验。
 2. 登录 Komari 管理后台，进入 **插件 → 插件管理**，上传完整 ZIP。安装后打开插件的启用开关，检查权限内容并授权。
 3. 插件声明 Node 兼容运行环境、自定义 API 路由及系统 RPC 权限。系统 RPC 用于读取节点清单和维护 Komari 原生延迟检测任务。启用后确认插件状态为运行中，再回到主题的 **Blackwhite 工作室 → 探测器管理**。
 4. 正式面板应使用探测器能够访问且证书有效的 **HTTPS** 地址。若使用反向代理，将面板页面和 `/api/blackwhite-network-observatory/` 一并转发到 Komari。确保 VPS 能访问该面板、GitHub 发布页与所选检测目标。
@@ -25,12 +25,12 @@
 
 网络观测和[性能观测](../docs/performance.md)共用一套探测器和节点凭证。在「探测器管理」可按节点、分组、版本、工具或状态筛选，点击名称进入维护。已接入的节点可多选后统一开启或关闭自动更新。旧版探测器链接也会进入对应的管理页。
 
-安装向导只为网络观测添加默认检测方案。独立硬件跑分需要手动启用并新建 HQ 方案。请先阅读[上传说明和资源要求](../docs/performance.md#资源权限与数据流向)。
+安装向导分别询问性能观测和网络观测。**每周 HQ 硬件跑分默认选是**。HQ 以 root 运行，按需安装依赖、创建临时 Swap，并向 Geekbench 和 Check.Place 提交结果，硬件报告通过明文 HTTP 上传。请先阅读[上传说明和资源要求](../docs/performance.md#原生执行与资源使用)，不允许时输入 `n`。
 
 1. 打开 **主题管理 → 探测器管理**。在「VPS 探测器」选择与当前 VPS 对应的节点。新节点显示「未接入」。选择安装模式（自动、轻量或完整），再点「生成 VPS 接入凭证」。
 2. 复制安装命令。SSH 登录该 VPS，在普通用户的 shell 粘贴并执行；命令使用 `sudo`，需要管理员权限。若在 Alpine 以 root 登录，将命令中的 `sudo` 去掉。脚本会从发布页下载包并核验 SHA-256。
-3. 按提示输入节点专属探测器密钥。终端不回显密钥。**请保存密钥，避免将它写入命令、日志或截图。** 此处使用工作室生成的凭证。随后按[安装向导](#3-安装时选择默认检测)选择省级测点、每周测速和首轮执行。
-4. 看到「接入成功」后，回到探测器面板确认版本 `2.3.0` 和「在线」。需要排查本机服务时，可运行以下命令。
+3. 按提示输入节点专属探测器密钥。终端不回显密钥。**请保存密钥，避免将它写入命令、日志或截图。** 此处使用工作室生成的凭证。随后按[安装向导](#3-安装时选择默认检测)确认每周 HQ、网络观测、省级测点、测速和首轮执行。
+4. 看到「接入成功」后，回到探测器面板确认版本 `2.4.0` 和「在线」。需要排查本机服务时，可运行以下命令。
 
 ```sh
 # Debian / Ubuntu / 其他 systemd 系统
@@ -56,7 +56,7 @@ curl -fSLO "$release/Blackwhite-Network-Observatory-install.sh"
 curl -fSLO "$release/Blackwhite-Network-Observatory-install.sh.sha256"
 sha256sum -c Blackwhite-Network-Observatory-install.sh.sha256
 sudo sh Blackwhite-Network-Observatory-install.sh \
-  --profile lite --server-url 'https://monitor.example.com' --node-uuid '你的节点 UUID'
+  --enable-tcpquality-full --profile auto --server-url 'https://monitor.example.com' --node-uuid '你的节点 UUID'
 ```
 
 | 模式 | 适用情况 |
@@ -66,7 +66,7 @@ sudo sh Blackwhite-Network-Observatory-install.sh \
 | `full` | 安装更多工具，适合受控吞吐、附加线路元数据或原始 SYN 质量。功能仍取决于主机网络、工具和挂载权限 |
 | `preserve` | 与 `--upgrade` 配合，保留已有安装模式和凭证。优先用界面的「复制升级命令」 |
 
-工作室生成的 **VPS** 命令含 `--enable-tcpquality-full`，该参数同时启用 TcpQuality、NodeQuality 共用的本机特权执行器。只做轻量检测时可删去该参数。自动更新默认关闭，可在探测器界面单独允许。密钥泄露或丢失时走「凭证管理 → 重置」，随后在同一 VPS 写入新密钥。重置会立即使旧密钥失效。
+工作室生成的 **VPS** 命令含 `--enable-tcpquality-full`，该参数同时启用 TcpQuality、NodeQuality 和 HQ 共用的本机特权执行器。只做轻量检测时可删去该参数。自动更新默认关闭，可在探测器界面单独允许。密钥泄露或丢失时走「凭证管理 → 重置」，随后在同一 VPS 写入新密钥。重置会立即使旧密钥失效。
 
 ![筛选已接入的探测器，批量调整自动更新偏好](../docs/images/probe.jpg)
 
@@ -82,16 +82,18 @@ sudo sh Blackwhite-Network-Observatory-install.sh \
 
 | 安装提示 | 如何选择 |
 | --- | --- |
-| 为这台 VPS 加入默认检测方案 | 按 Enter 同意。向导会分别验证 IPv4、IPv6，只为实际可出站的地址族配置检测。输入 `n` 可只安装探测器 |
+| 为此 VPS 启用每周 HQ 性能检测 | Enter 同意，`n` 跳过。仅在完整执行器可用且未被已有方案覆盖时询问。所有同意的节点共用一个标准方案，双栈 VPS 也只跑一次 |
+| 为这台 VPS 加入默认网络检测方案 | 按 Enter 同意。向导会分别验证 IPv4、IPv6，只为实际可出站的地址族配置检测。输入 `n` 可跳过网络方案，不影响之前确认的 HQ |
 | 选择省级 TCPing 节点 | 输入编号或名称，多个以逗号分隔，例如 `北京,上海,广东`。首次安装直接按 Enter 会跳过省级延迟任务。每个测点包含电信、联通、移动 |
 | 启用每周测速 | 按 Enter 为可用的地址族启用。输入 `n` 跳过。双栈 VPS 可输入 `4` 或 `6` 只启用其中一个 |
-| 分批执行首轮 | 按 Enter 立即排队，包括已启用的测速。输入 `n` 时，报告检测按定时方案执行。已选的 TCPing 仍由 Komari Agent 持续采样 |
+| 分批执行首轮 | 按 Enter 立即排队，包括已启用的测速，不含 HQ。输入 `n` 时，报告检测按定时方案执行。已选的 TCPing 仍由 Komari Agent 持续采样 |
 | 查看实时进度 | 每 4 秒刷新线路、测速、IP 质量和解锁检测的状态。可按 Ctrl+C 退出进度视图，检测在后台继续。打开「节点详情 → 网络检测」查看可用结果及缺测原因 |
 
-![SSH 安装向导示例，选择省级节点并查看首轮检测进度](../docs/images/runner-wizard.jpg)
+![SSH 安装向导演示，选择每周 HQ、省级节点并查看首轮检测进度](../docs/images/runner-wizard.png)
 
 | 默认方案 | 执行时间（北京时间） |
 | --- | --- |
+| HQ 硬件质量检测 | 每周日 04:00，标准模式，120 分钟超时。提前跑分可在「性能观测」点击「运行 HQ」 |
 | 大陆线路 v4／v6 | 每隔 6 小时。回程由 VPS 发起，去程取决于公共测量点和 VPS 公网可达性 |
 | 省级三网 v4／v6 TCPing | 每 60 秒由 Komari Agent 采样一次。卡片显示 TCP 建连延迟和失败率 |
 | IP 质量和流媒体／AI 解锁 | 周三夜间结束，即周四 00:00。结果按实际出口及地址族记录 |
@@ -101,7 +103,7 @@ sudo sh Blackwhite-Network-Observatory-install.sh \
 
 插件预置 Zstatic 公开目录的 31 个省级地区、186 项 v4／v6 三网任务。目录任务默认未绑定任何 VPS。向导只在当前 VPS 启用选中的地区及已验证的地址族，可在 Komari 后台看到如「北京电信v4」的任务，也可在工作室的「主页延迟检测」查看自动绑定。多地区可通过卡片上的「延迟检测地区」下拉框切换。公开节点的 TCPing 绑定可用于访客卡片，线路、测速和 IP 能力摘要分别沿用面板的发布范围。[Zstatic 节点目录](https://www.zstaticcdn.com/)
 
-已有探测器可运行以下命令，回车保留地址、UUID 和密钥。已加入默认方案的 VPS 可在终端重新选择省级节点，输入 `0` 清空自动选择。手工配置的任务和报告方案仍可在面板管理。
+使用保留凭证升级命令不会自动增加跑分。已有探测器可运行以下命令，回车保留地址、UUID 和密钥。已加入默认方案的 VPS 可在终端重新选择省级节点，输入 `0` 清空自动选择。手工配置的任务和报告方案仍可在面板管理。
 
 ```bash
 sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configure
@@ -171,7 +173,7 @@ sudo python3 /usr/local/libexec/blackwhite-network-observatory/agent.py configur
 
 ### 查看 IP 质量和解锁结果
 
-1. 使用旧版本时，先升级网络观测插件，再更新主题和 VPS 探测器到 **2.3.0**。在「探测器管理」打开「查看工具与检测能力」，等心跳显示「Stance IP 质量与解锁」。原有方案、定时规则和历史报告可以继续使用。
+1. 使用旧版本时，先升级网络观测插件，再更新主题和 VPS 探测器到 **2.4.0**。在「探测器管理」打开「查看工具与检测能力」，等心跳显示「Stance IP 质量与解锁」。原有方案、定时规则和历史报告可以继续使用。
 2. 在「检测方案」打开已有的「IP质量检测」和「流媒体和AI解锁检测」，点击「立即检测」或等待下次定时执行。新装探测器且在向导中选择了首轮检测的用户可以直接查看结果。
 3. 在首页展开「IP能力」，选择 IPv4 或 IPv6。需要核对某次检测时，打开「节点详情 → 网络检测」，选择对应轮次。未取得的字段会显示为空或未知。旧轮次仍按当时的检测方式显示。
 

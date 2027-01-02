@@ -39,5 +39,11 @@ depend() {
 start_pre() {
   [ -f "$config" ] || { eerror "Missing worker credentials: $config; run agent.py configure first"; return 1; }
   checkpath --directory --mode 0750 --owner root:blackwhite-netobs /var/lib/blackwhite-network-observatory
+  # Retire the old per-minute HQ maintenance trigger on upgrade.
+  spool=/etc/blackwhite-network-observatory/cron/root
+  if [ "$RC_SVCNAME" = blackwhite-network-observatory ] && [ -f "$spool" ] && grep -q 'updater.py prepare-hq' "$spool"; then
+    sed -i '/updater\.py prepare-hq/d' "$spool"
+    touch /etc/blackwhite-network-observatory/cron
+  fi
   /usr/bin/python3 -B /usr/local/libexec/blackwhite-network-observatory/agent.py prepare --config "$config"
 }

@@ -34,7 +34,7 @@ CONFIG_PATH = Path("/etc/blackwhite-network-observatory/agent.json")
 SERVICE_NAME = "blackwhite-network-observatory-agent.service"
 SERVICE_DIR = Path("/usr/local/libexec/blackwhite-network-observatory")
 INIT_DIR = Path("/etc/init.d")
-RUNNER_VERSION = "2.3.0"
+RUNNER_VERSION = "2.4.0"
 RUN_INSTANCE = uuid.uuid4().hex
 POLL_SECONDS = 15
 REQUEST_TIMEOUT = 25
@@ -252,7 +252,10 @@ def heartbeat(config, stop):
             if helper_tasks is not None:
                 features.append("tcpquality-full")
                 try:
-                    if "nodequality-full" in tcpquality_request("capabilities").get("operations", []):
+                    operations = tcpquality_request("capabilities").get("operations", [])
+                    if "hardware-quality" in operations and config.get("role", "node") == "node":
+                        features.append("hq-native")
+                    if "nodequality-full" in operations:
                         features.append("nodequality-full")
                 except (OSError, ValueError, TypeError):
                     pass  # Older helpers only support TcpQuality.
@@ -260,8 +263,6 @@ def heartbeat(config, stop):
             observations = {}
             tools = [x for x in ("curl", "nexttrace", "traceroute", "mtr", "iperf3", "openssl", "nping") if shutil.which(x)]
             if config.get("role", "node") == "node":
-                features.append("hardware-quality")
-                tools.extend(tool for tool in native.HQ_TOOLS if tool not in tools and shutil.which(tool, path=native.HQ_PATH))
                 missing = native.missing_diagnostic_tools()
                 observations["missingDiagnosticTools"] = missing
                 if not missing:
@@ -333,6 +334,7 @@ def outbound_family(family):
 def setup_choice(prompt, choices, default):
     while True:
         value = input(prompt).strip().lower() or default
+        value = {"yes": "y", "是": "y", "no": "n", "否": "n"}.get(value, value)
         if value in choices:
             return value
         print("  请选择提示中列出的选项。")
@@ -403,9 +405,44 @@ def show_progress(config, status):
         print("\n  已退出进度视图。后台检测继续执行。")
 
 
+def configure_weekly_hq(config, status):
+    # Older plugins do not advertise this option. Do not infer consent from
+    # network setup, a previous installation, or a non-interactive upgrade.
+    if not status:
+        return
+    print("\n  性能观测 · HardwareQuality（HQ）")
+    if status == "covered":
+        print("  已有方案覆盖此 VPS，保留原有设置。")
+        return
+    if status != "available":
+        print("  暂不能自动加入。请在主题管理 → 性能观测检查节点、全局开关和已有方案。")
+        return
+    if not TCPQUALITY_SOCKET.is_socket():
+        print("  未检测到完整执行器。请使用 --upgrade --enable-tcpquality-full 升级后重新运行 configure。")
+        return
+    print("  标准模式 · 每周日 04:00（北京时间）· 超时 120 分钟 · 不随首轮网络检测运行")
+    print("  HQ 以 root 安装依赖，可能临时创建 Swap，并占用 CPU、内存和磁盘。")
+    print("  成绩会提交给 Geekbench，含设备和网络信息的报告会通过明文 HTTP 上传至 upload.check.place。")
+    print("  如不允许这些操作，请输入 n。此选择不影响网络检测。")
+    if setup_choice("  为此 VPS 启用每周 HQ 性能检测？[Y/n，默认是] ", ("y", "n"), "y") == "n":
+        print("  已跳过每周 HQ 检测。")
+        return
+    try:
+        result = api_request(config, "default-performance", method="POST", body={"weeklyHQ": True})
+        if result.get("status") == "enrolled":
+            print("  已加入每周 HQ 方案。可在主题管理 → 性能观测修改时间或手动运行。")
+        elif result.get("status") == "covered":
+            print("  已有方案覆盖此 VPS，保留原有设置。")
+        else:
+            print("  未加入每周 HQ 方案，请在主题管理 → 性能观测检查设置。")
+    except (OSError, ValueError) as error:
+        print(f"  未能确认每周 HQ 方案，请在面板核对。继续配置网络检测。{error}", file=sys.stderr)
+
+
 def configure_default_plans(config):
     try:
         status = api_request(config, "default-plans")
+        configure_weekly_hq(config, status.get("weeklyHQ"))
         enrolled = status.get("enrolled", False)
         provinces = status.get("provinces")
         if enrolled:
@@ -417,7 +454,7 @@ def configure_default_plans(config):
             raise ValueError("当前插件没有提供默认检测方案")
         if not enrolled:
             print("\n  默认检测  ·  大陆线路／IP 质量／流媒体与 AI 解锁")
-            if setup_choice("  为这台 VPS 加入默认检测方案？[Y/n] ", ("y", "n"), "y") == "n":
+            if setup_choice("  为这台 VPS 加入默认网络检测方案？[Y/n] ", ("y", "n"), "y") == "n":
                 return
         print("\n  正在验证 IPv4 和 IPv6 出站连通性…")
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -440,7 +477,7 @@ def configure_default_plans(config):
         hints = "[Y/n/4/6，4 或 6 仅启用对应地址族]" if len(families) == 2 else "[Y/n]"
         speed = setup_choice(f"  启用 {label} 的每周测速？{hints} ", options, "y")
         speed_families = families if speed == "y" else [speed] if speed != "n" else []
-        run_now = setup_choice("  安装后立即分批执行首轮（包括已同意的测速）？[Y/n] ", ("y", "n"), "y") == "y"
+        run_now = setup_choice("  立即分批执行首轮网络检测（含已同意的测速，不含 HQ）？[Y/n] ", ("y", "n"), "y") == "y"
         saved = api_request(config, "default-plans", method="POST", body={
             **selection, "families": families, "speedFamilies": speed_families, "runNow": run_now,
         })
@@ -661,7 +698,7 @@ def flush_results(config):
             continue  # The sending worker won the delivery race.
         if payload.get("id") != file.stem:
             raise ValueError("结果缓存 ID 不一致")
-        full = payload.get("data", {}).get("kind") in {"tcpquality-full", "nodequality-full"}
+        full = payload.get("data", {}).get("kind") in {"tcpquality-full", "nodequality-full", "hardware-quality"}
         if not full and time.time() - payload.get("createdAt", 0) > 7 * 86400:
             remove_result(file)
             continue
@@ -727,7 +764,7 @@ def flush_helper_starts(config):
             if not first_attempt:
                 raise  # A prior request may have started the measurement.
             persist_result(config, task_id, {"kind": payload.get("kind", "tcpquality-full"), "state": "failed",
-                "diagnostic": "完整 TcpQuality 执行器未连接；请检查服务后重新检测"})
+                "diagnostic": "完整检测执行器未连接；请检查服务后重新检测"})
             remove_result(file)
             continue
         remove_result(file)
@@ -744,7 +781,7 @@ def collect_helper_results(config):
         result = tcpquality_request("status", id=task["id"], nodeUuid=config["nodeUuid"])
         data = result.get("data")
         revision = result.get("revision")
-        if result.get("state") == "complete" and isinstance(data, dict) and data.get("kind") in {"tcpquality-full", "nodequality-full"} and type(revision) is int and revision > 0:
+        if result.get("state") == "complete" and isinstance(data, dict) and data.get("kind") in {"tcpquality-full", "nodequality-full", "hardware-quality"} and type(revision) is int and revision > 0:
             target = folder / (task["id"] + ".json")
             if not target.exists():
                 persist_result(config, task["id"], data, revision=revision)
@@ -755,9 +792,7 @@ def _native_task(config, task, listeners):
         raise ValueError("原生任务 ID 无效")
     task_id = task["id"]
     try:
-        if task.get("operation") == "hardware-quality" and config.get("role", "node") == "node":
-            data = native.hardware_quality(task["options"], outbox_dir(config))
-        elif task.get("operation") == "listen":
+        if task.get("operation") == "listen":
             options = task.get("options") or {}
             listener = native.Listener(options.get("port"), options.get("password"), options.get("peerScheme"))
             listeners[task_id] = listener
@@ -779,7 +814,7 @@ def _native_task(config, task, listeners):
         except urllib.error.HTTPError as error:
             if error.code in {401, 409}:
                 if cached and error.code == 409:
-                    retain_orphan(cached) if data.get("kind") in {"tcpquality-full", "nodequality-full"} else remove_result(cached)
+                    retain_orphan(cached) if data.get("kind") in {"tcpquality-full", "nodequality-full", "hardware-quality"} else remove_result(cached)
                 return
             if attempt == 2:
                 raise
@@ -839,7 +874,7 @@ def run_daemon(config_path, stop=None):
                             del listeners[key]
                     if native_response.get("task"):
                         task = native_response["task"]
-                        if task.get("operation") in {"tcpquality-full", "nodequality-full"}:
+                        if task.get("operation") in {"tcpquality-full", "nodequality-full", "hardware-quality"}:
                             persist_helper_start(config, task)
                             # A claimed task is authorized even before the next heartbeat.
                             with _helper_allowed_lock:

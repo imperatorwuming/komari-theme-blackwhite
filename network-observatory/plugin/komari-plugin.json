@@ -4,9 +4,9 @@
     "en": "Blackwhite Network Observatory"
   },
   "short": "blackwhite-network-observatory",
-  "description": "为 Blackwhite 提供网络观测、探测器管理和可选的 HQ 硬件检测。完整 TcpQuality 和 NodeQuality 检测需要显式启用本机特权执行器。",
+  "description": "为 Blackwhite 提供网络观测、探测器管理和可选的 HQ 硬件检测。HQ、TcpQuality 和 NodeQuality 完整检测共用本机特权执行器。HQ 会安装依赖并向第三方上传硬件报告。",
   "author": "imperatorwuming",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "url": "https://github.com/imperatorwuming/komari-theme-blackwhite",
   "entry": "script.js",
   "komari": ">=1.4.3",

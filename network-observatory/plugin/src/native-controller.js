@@ -455,6 +455,7 @@ function registerNativeController(ctx) {
         respond(res, 200, { ok: true }); return;
       }
       if (b.action === "claim") {
+        if (b.prepareHQ) return respond(res, 409, { error: "请更新探测器，HQ 依赖已由脚本管理" });
         if (b.automatic && s.updatePolicies?.[w.key]?.enabled !== true) { respond(res, 409, { error: "自动更新未启用" }); return; }
         if (b.version !== RUNNER_RELEASE.version) throw new Error("目标探测器版本与面板不兼容");
         if ((lease && lease.until > Date.now()) || workerBusy(s, w)) {
@@ -508,7 +509,7 @@ function registerNativeController(ctx) {
                   "full-mtr",
                   "speed-intervals",
                   "http-speed", "public-speed", "tcp-quality", "tcpquality-full", "nodequality-full",
-                  ...(role === "node" ? [...DIAGNOSTICS, "hardware-quality", "browser-check", "browser-ready", "stance-ip"] : []),
+                  ...(role === "node" ? [...DIAGNOSTICS, "hq-native", "browser-check", "browser-ready", "stance-ip"] : []),
                 ].includes(f),
               )
             : [],
@@ -1033,7 +1034,17 @@ function registerNativeController(ctx) {
   );
   route("GET", "/workers/node/:id/default-plans", false, (req, res, s) => {
     const worker = auth(req, res, s);
-    if (worker) respond(res, 200, roundController.defaultSetup(s, worker.id));
+    if (worker) respond(res, 200, {
+      ...roundController.defaultSetup(s, worker.id),
+      weeklyHQ: measurements.weeklyStatus(s, worker.id),
+    });
+  });
+  route("POST", "/workers/node/:id/default-performance", false, (req, res, s) => {
+    const worker = auth(req, res, s);
+    if (!worker) return;
+    if (worker.role !== "node" || readBody(req)?.weeklyHQ !== true)
+      throw new Error("请确认本节点的每周 HQ 检测");
+    respond(res, 200, measurements.enrollWeekly(s, worker.id));
   });
   route("POST", "/workers/node/:id/default-plans", false, (req, res, s) => {
     const worker = auth(req, res, s);

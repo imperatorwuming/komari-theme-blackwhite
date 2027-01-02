@@ -23,7 +23,7 @@ export async function api<T>(
   if (!r.ok || !json)
     throw new Error(
       json?.error ||
-        "性能观测不可用，请确认已安装网络观测插件 v2.3.0 或更高版本",
+        "性能观测不可用，请确认已安装网络观测插件 v2.4.0 或更高版本",
     );
   return json;
 }
@@ -35,7 +35,7 @@ async function hqData<T>(path: string, signal: AbortSignal) {
     signal,
   );
   if (result.source !== "hardware-quality")
-    throw new Error("独立 HQ 报告需要网络观测插件 2.3.0 或更高版本");
+    throw new Error("独立 HQ 报告需要网络观测插件 2.4.0 或更高版本");
   return result;
 }
 export function usePerformance() {

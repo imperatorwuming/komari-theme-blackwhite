@@ -46,6 +46,48 @@ class AgentValidationTests(unittest.TestCase):
                 api.assert_called_once_with({}, "default-plans")
                 probe.assert_not_called()
 
+    def test_weekly_hq_is_independent_and_requires_interactive_consent(self):
+        status = {"weeklyHQ": "available", "speedMiBPerFamily": 288}
+        for answer in ("", "yes", "是", "n", "否"):
+            with self.subTest(answer=answer), patch.object(AGENT, "TCPQUALITY_SOCKET") as helper, \
+                    patch.object(AGENT, "api_request", side_effect=[status, {"status": "enrolled"}]) as api, \
+                    patch("builtins.input", side_effect=[answer, "n"]) as prompt, patch("builtins.print") as out:
+                helper.is_socket.return_value = True
+                AGENT.configure_default_plans({})
+                self.assertIn("每周 HQ", prompt.call_args_list[0].args[0])
+                self.assertIn("upload.check.place", str(out.call_args_list))
+                self.assertIn("root", str(out.call_args_list))
+                expected = [call({}, "default-plans")]
+                if answer not in ("n", "否"):
+                    expected.append(call({}, "default-performance", method="POST", body={"weeklyHQ": True}))
+                self.assertEqual(api.call_args_list, expected)
+
+    def test_network_enrollment_survives_performance_failure_or_skip(self):
+        for response in ("covered", "paused", "available", "manual"):
+            status = {"weeklyHQ": response, "speedMiBPerFamily": 288}
+            prompts = ["", "n", "n"]
+            results = [status, {}]
+            if response == "available":
+                prompts.insert(0, "")
+                results.insert(1, OSError("temporary"))
+            with self.subTest(status=response), patch.object(AGENT, "TCPQUALITY_SOCKET"), \
+                    patch.object(AGENT, "api_request", side_effect=results) as api, \
+                    patch.object(AGENT, "outbound_family", return_value=True), \
+                    patch("builtins.input", side_effect=prompts), patch("builtins.print"):
+                AGENT.configure_default_plans({})
+                api.assert_called_with({}, "default-plans", method="POST",
+                                       body={"families": ["4", "6"], "speedFamilies": [], "runNow": False})
+
+    def test_weekly_hq_skips_missing_helper_and_interrupted_input(self):
+        for ready in (True, False):
+            with patch.object(AGENT, "TCPQUALITY_SOCKET") as helper, patch("builtins.print"), \
+                    patch.object(AGENT, "api_request", return_value={"weeklyHQ": "available", "enrolled": True}) as api, \
+                    patch("builtins.input", side_effect=EOFError) as prompt:
+                helper.is_socket.return_value = ready
+                AGENT.configure_default_plans({})
+                self.assertEqual(prompt.called, ready)
+                api.assert_called_once_with({}, "default-plans")
+
     def test_progress_refreshes_real_job_counts_and_can_be_detached(self):
         running = {"ping": {"pending": True}, "jobs": [{"family": "6", "module": "china-speed", "state": "queued"}]}
         complete = {"ping": {"pending": False, "count": 3}, "jobs": [

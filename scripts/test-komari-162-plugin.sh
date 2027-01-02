@@ -101,6 +101,11 @@ wait_for_pings no
 token=$(api "$observatory/nodes/$node/token" --cookie "$cookie" --data '{}' |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
 api "$observatory/workers/node/$node/verify" --header "Authorization: Bearer $token" --data '{}' >/dev/null
+api "$observatory/workers/node/$node/default-performance" --header "Authorization: Bearer $token" \
+  --data '{"weeklyHQ":true}' | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["status"] == "enrolled"
+'
 api "$observatory/workers/node/$node/default-plans" --header "Authorization: Bearer $token" \
   --data '{"families":["4"],"provinces":["北京"],"speedFamilies":["4"],"runNow":true}' | python3 -c '
 import json, sys
@@ -117,8 +122,18 @@ assert list(bindings.values()) == [[sys.argv[1]]] * 3, bindings
 
 docker restart --time 5 "$container" >/dev/null
 wait_for "$observatory/catalog" --cookie "$cookie"
+api "$observatory/performance/settings" --cookie "$cookie" | python3 -c '
+import json, sys
+settings = json.load(sys.stdin)
+config = settings["config"]
+assert config["enabled"] and config["display"] and not config["publish"]
+plan, = config["plans"]
+assert plan["clients"] == [sys.argv[1]] and plan["scheduled"] and plan["enabled"]
+assert plan["timing"]["rules"] == [dict(type="weekly", weekdays=[7], time="04:00", timezone="Asia/Shanghai")]
+assert settings["nodes"][0]["nextAt"] > 0
+' "$node"
 api "$observatory/workers/node/$node/verify" --header "Authorization: Bearer $token" --data '{}' >/dev/null
 wait_for_pings yes
 check_plugin_log
 
-echo "Komari 1.6.2: empty storage, credential creation, catalogue and restart passed."
+echo "Komari 1.6.2: empty storage, credential creation, weekly HQ, catalogue and restart passed."

@@ -339,6 +339,7 @@ let scheduledAggregationStrategy: HomepagePingAggregationStrategy =
   DEFAULT_HOMEPAGE_PING_AGGREGATION_STRATEGY;
 let scheduledPrimaryTasks: HomepagePingPrimaryTasks = {};
 let scheduledPrimaryTasksKey = stringifyPrimaryTasks({});
+let nextPingAt = 0;
 let pingRefreshInFlight = false;
 let pingRefreshTimer: number | null = null;
 let pingAbortController: AbortController | null = null;
@@ -483,6 +484,7 @@ async function refreshPingOverview() {
       signal,
     );
     if (isCurrent()) {
+      nextPingAt = Date.now() + next.intervalMs;
       commitPingOverview(next.assignmentKey, next.intervalMs, next.items);
       schedulePingRefresh(next.intervalMs);
     }
@@ -524,6 +526,7 @@ function ensurePingOverviewStarted(
     scheduledAggregationStrategy !== aggregationStrategy ||
     scheduledPrimaryTasksKey !== primaryTasksKey
   ) {
+    nextPingAt = 0;
     scheduledVisibleUuids = normalizedVisibleUuids;
     scheduledVisibleKey = visibleKey;
     scheduledBindings = bindings;
@@ -547,7 +550,10 @@ function ensurePingOverviewStarted(
     !pingRefreshInFlight &&
     pingRefreshTimer == null
   ) {
-    void refreshPingOverview();
+    // Resume the existing cadence after a covered dashboard becomes visible.
+    const remaining = nextPingAt - Date.now();
+    if (remaining > 0) schedulePingRefresh(remaining);
+    else void refreshPingOverview();
   }
 }
 

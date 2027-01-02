@@ -4,12 +4,15 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { HomeOrder } from "@/components/shell/HomeLink";
+import { createPortal } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
 import { getDisplayRegionCode } from "@/utils/geo";
 import { useQuery } from "@tanstack/react-query";
@@ -801,13 +804,14 @@ function NodeSelectionPanel({
   );
 }
 
-export function NodeGrid() {
+export function NodeGrid({ search, alerts }: { search: string; alerts: HTMLElement | null }) {
   const nodes = useHomeNodeSummaries();
   const allMeta = useAllNodeMeta();
   const { data: me } = useAuth();
   const themeSettings = useThemeSettings();
 
-  const [workspaceParams, setWorkspaceParams] = useSearchParams();
+  const [, setWorkspaceParams] = useSearchParams();
+  const workspaceParams = new URLSearchParams(search);
   const workspaceRegion = workspaceParams.get("region") ?? "";
   const favoriteUuids = useNodeFavorites();
   const [workspaceGroup, setWorkspaceGroup] = useState("");
@@ -1428,7 +1432,7 @@ export function NodeGrid() {
   const cards = useMemo(() => {
     const uuids = uuidsKey ? uuidsKey.split(UUID_KEY_SEPARATOR) : [];
     return uuids.map((uuid) => (
-      <div key={uuid} className="home-node-card-slot min-w-0">
+      <div key={uuid} data-home-node={uuid} className="home-node-card-slot min-w-0">
         <Suspense fallback={<Spinner />}><CrystalNodeCard uuid={uuid} compact={mode === "compact"} /></Suspense>
       </div>
     ));
@@ -1443,6 +1447,8 @@ export function NodeGrid() {
     const frozenUuidSet = new Set(frozenUuids);
     return [...frozenUuids, ...liveUuids.filter((uuid) => !frozenUuidSet.has(uuid))];
   }, [listInteractionActive, uuidsKey]);
+  const publishOrder = useContext(HomeOrder);
+  useLayoutEffect(() => { publishOrder?.(listUuids); }, [listUuids, publishOrder]);
   const compareHref = useMemo(
     () => buildHomeCompareUrl(selectedNodeUuids),
     [selectedNodeUuids],
@@ -1519,9 +1525,11 @@ export function NodeGrid() {
     );
   }
 
+  const notifications = alerts && createPortal(<HomeOperationsQueue risks={operationRisks} expanded />, alerts);
   if (visibleNodes.length === 0) {
     return (
       <>
+        {notifications}
         {shouldRenderCostSummary && (
           <Suspense fallback={null}>
             <CostSummary
@@ -1559,6 +1567,7 @@ export function NodeGrid() {
 
   return (
     <div className="home-workspace" data-workspace-tools={workspaceTools}>
+      {notifications}
       {shouldRenderCostSummary && (
         <Suspense fallback={null}>
           <CostSummary
@@ -1592,7 +1601,7 @@ export function NodeGrid() {
             sortKey={workbenchSort}
             onSort={setWorkbenchSort}
             region={workspaceRegion}
-            onRegion={(region) => setWorkspaceParams((current) => { const next = new URLSearchParams(current); if (region) next.set("region", region); else next.delete("region"); return next; })}
+            onRegion={(region) => setWorkspaceParams(() => { const next = new URLSearchParams(search); if (region) next.set("region", region); else next.delete("region"); return next; })}
             group={workspaceGroup}
             onGroup={setWorkspaceGroup}
             nodes={workbenchNodes}
@@ -1607,8 +1616,8 @@ export function NodeGrid() {
             onToggleTools={() => setWorkspaceTools(v => !v)}
             status={workspaceStatus}
             onStatus={(value) => {
-              setWorkspaceParams(previous => {
-                const next = new URLSearchParams(previous);
+              setWorkspaceParams(() => {
+                const next = new URLSearchParams(search);
                 if (value === "all") next.delete("status"); else next.set("status", value);
                 return next;
               });

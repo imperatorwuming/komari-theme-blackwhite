@@ -120,5 +120,11 @@ async function runControllerScenario() {
   if (!setup.enrolled || pings.length !== 192 || Object.keys(home.pingBindings).length !== 18)
     throw new Error("Runtime default enrollment did not finish");
   console.log("Official Komari runtime: dual-stack defaults and native TCPing enrollment passed");
+  var weekly = await invoke("POST", v2 + "/workers/node/" + A + "/default-performance", {weeklyHQ:true});
+  var settings = await invoke("GET", v2 + "/performance/settings");
+  if (weekly.status !== "enrolled" || settings.config.plans[0].clients[0] !== A ||
+      settings.nodes[0].nextAt !== weekly.nextAt || settings.config.publish)
+    throw new Error("Weekly HQ enrollment failed");
+  console.log("Official Komari runtime: weekly HQ enrollment passed");
   return true;
 }
